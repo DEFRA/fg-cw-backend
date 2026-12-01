@@ -34,7 +34,11 @@ describe("actuatorBoxQueries detail and status", () => {
     expect(findOne).toHaveBeenCalledWith(
       { _id: new ObjectId(ID) },
       {
-        projection: { claimedBy: 0, claimExpiresAt: 0 },
+        projection: {
+          claimedBy: 0,
+          claimExpiresAt: 0,
+          "history.received": 0,
+        },
         readPreference: "primary",
         maxTimeMS: MAX_TIME_MS,
       },

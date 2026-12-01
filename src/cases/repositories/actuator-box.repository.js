@@ -15,8 +15,13 @@ const toId = (id) => ObjectId.createFromHexString(id);
 export const orNull = (value) => value ?? null;
 
 // Projected away so they never leave the database: `claimedBy` is a live claim
-// token, and the claim expiry is a poller internal.
-const DETAIL_PROJECTION = { claimedBy: 0, claimExpiresAt: 0 };
+// token, the claim expiry is a poller internal, and a payload kept as it was
+// received is for the raw view.
+const DETAIL_PROJECTION = {
+  claimedBy: 0,
+  claimExpiresAt: 0,
+  "history.received": 0,
+};
 
 // Production reads from a secondary, which may not yet hold a redrive its
 // watcher is polling for.

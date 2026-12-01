@@ -156,6 +156,23 @@ describe("GET /actuators/events/inbox/{id}", () => {
     expect(payload.traceparent).toBe(doc.traceparent);
   });
 
+  it("never returns a payload kept as it was received", async () => {
+    const edit = {
+      kind: "payload-edited",
+      at: "2026-06-16T10:05:00.000Z",
+      by: "Ada",
+      note: "typo",
+    };
+    const doc = anInboxDoc({
+      history: [{ ...edit, received: { data: { clientRef: "RECEIVED" } } }],
+    });
+    await inbox.insertOne(doc);
+
+    const { payload } = await getInboxEvent(doc._id.toHexString());
+
+    expect(payload.history).toEqual([edit]);
+  });
+
   // Response schemas only log, so the mapper is what keeps a field in.
   it("returns only the keys it names", async () => {
     const doc = anInboxDoc();
@@ -184,6 +201,23 @@ describe("GET /actuators/events/outbox/{id}", () => {
 
     expect(payload.event).toEqual(doc.event);
     expect(payload.event.data).toEqual({ caseRef: "CASE-REF-1" });
+  });
+
+  it("never returns a payload kept as it was received", async () => {
+    const edit = {
+      kind: "payload-edited",
+      at: "2026-06-16T10:05:00.000Z",
+      by: "Ada",
+      note: "typo",
+    };
+    const doc = anOutboxDoc({
+      history: [{ ...edit, received: { data: { clientRef: "RECEIVED" } } }],
+    });
+    await outbox.insertOne(doc);
+
+    const { payload } = await getOutboxEvent(doc._id.toHexString());
+
+    expect(payload.history).toEqual([edit]);
   });
 
   it("returns an audit event's own page by id", async () => {
