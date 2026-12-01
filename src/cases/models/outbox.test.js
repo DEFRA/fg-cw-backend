@@ -23,10 +23,7 @@ describe("Outbox model", () => {
     expect(obj).toBeInstanceOf(Outbox);
     expect(obj.target).toBe("arn:some:target");
     expect(obj.event.clientRef).toBe("1234");
-    expect(obj.status).toBe(OutboxStatus.PUBLISHED);
-    // zero attempts MADE, not one granted - see ATTEMPT ARITHMETIC in the model
-    expect(obj.completionAttempts).toBe(0);
-    expect(obj.publicationDate).toEqual(date);
+    expect(obj.toDocument().publicationDate).toEqual(date);
   });
 
   it("should create an outbox object from existing document", () => {
@@ -54,11 +51,9 @@ describe("Outbox model", () => {
           answers: {},
         },
       },
-      lastResubmissionDate: null,
       completionAttempts: 1,
       status: "COMPLETED",
       completionDate: "2025-10-16T10:42:02.720Z",
-      claimedAt: null,
       claimedBy: null,
       claimExpiresAt: null,
       segregationRef: "test-segregation-ref",
@@ -68,11 +63,38 @@ describe("Outbox model", () => {
 
     const newDoc = out.toDocument();
     expect(newDoc._id).toBe("68f0cbf0680515dd0e0359d2");
-    expect(newDoc.publicationDate).toBe("2025-10-16T10:41:52.964Z");
     expect(newDoc.target).toBe(
       "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_agreement",
     );
     expect(newDoc.event).toBe(out.event);
+  });
+
+  it("inserts a row nothing has happened to", () => {
+    expect(
+      new Outbox({
+        target: "arn:some:target",
+        event: { clientRef: "1234" },
+        segregationRef: "1234",
+        eventType: "t",
+        refs: ["id:1"],
+      }).toDocument(),
+    ).toEqual({
+      _id: undefined,
+      publicationDate: expect.any(Date),
+      target: "arn:some:target",
+      event: { clientRef: "1234" },
+      lastError: null,
+      errorKey: null,
+      completionAttempts: 0,
+      status: OutboxStatus.PUBLISHED,
+      completionDate: null,
+      expireAt: null,
+      claimedBy: null,
+      claimExpiresAt: null,
+      segregationRef: "1234",
+      eventType: "t",
+      refs: ["id:1"],
+    });
   });
 
   it("should throw on invalid props", () => {
@@ -89,208 +111,9 @@ describe("Outbox model", () => {
     });
     expect(ref).toBe("cr-1-gc-1");
   });
-
-  it("should mark outbox as failed", () => {
-    const obj = new Outbox({
-      event: {
-        clientRef: "1234",
-      },
-      target: "arn:some:target",
-      segregationRef: "test-segregation-ref",
-    });
-    expect(obj).toBeInstanceOf(Outbox);
-    obj.markAsFailed();
-    expect(obj.status).toBe(OutboxStatus.FAILED);
-  });
-
-  it("should mark outbox as completed", () => {
-    const obj = new Outbox({
-      event: {
-        clientRef: "1234",
-      },
-      target: "arn:some:target",
-      segregationRef: "test-segregation-ref",
-    });
-    expect(obj).toBeInstanceOf(Outbox);
-    obj.markAsComplete();
-    expect(obj.status).toBe(OutboxStatus.COMPLETED);
-  });
 });
 
-describe("Outbox model lastError", () => {
-  const outbox = (props = {}) =>
-    new Outbox({
-      target: "arn:aws:sns:eu-west-2:000000000000:test-topic",
-      event: { id: "evt-1" },
-      segregationRef: "ref-1",
-      ...props,
-    });
-
-  it("defaults lastError to null", () => {
-    expect(outbox().lastError).toBeNull();
-  });
-
-  it("records the caught error's name and message on markAsFailed", () => {
-    const obj = outbox();
-
-    obj.markAsFailed(new Error("Topic does not exist"));
-
-    expect(obj.lastError).toEqual({
-      name: "Error",
-      message: "Topic does not exist",
-      at: expect.any(String),
-      // Stored for diagnosis; `toStoredLastError` never serves it.
-      stack: expect.stringContaining("Error: Topic does not exist"),
-    });
-  });
-
-  it("truncates a very long failure message to 1024 characters", () => {
-    const obj = outbox();
-
-    obj.markAsFailed(new Error("y".repeat(4000)));
-
-    expect(obj.lastError.message).toHaveLength(1024);
-  });
-
-  it("keeps the previous lastError when markAsFailed is called with no error", () => {
-    const obj = outbox({
-      lastError: {
-        name: "Error",
-        message: "earlier",
-        at: "2026-06-16T10:00:00.000Z",
-      },
-    });
-
-    obj.markAsFailed();
-
-    expect(obj.lastError.message).toEqual("earlier");
-  });
-
-  it("carries lastError through toDocument and fromDocument", () => {
-    const lastError = {
-      name: "ClaimExpired",
-      message: "claim expired before completion",
-      at: "2026-06-16T10:00:00.000Z",
-    };
-
-    const document = outbox({ lastError }).toDocument();
-
-    expect(document.lastError).toEqual(lastError);
-    expect(Outbox.fromDocument(document).lastError).toEqual(lastError);
-  });
-
-  it("reads a legacy document with no lastError as null", () => {
-    const document = outbox().toDocument();
-    delete document.lastError;
-
-    expect(Outbox.fromDocument(document).lastError).toBeNull();
-  });
-});
-
-describe("Outbox attemptHistory", () => {
-  const failed = (times, error = new Error("boom")) => {
-    const event = Outbox.createMock();
-
-    for (let i = 0; i < times; i++) {
-      event.markAsFailed(error);
-    }
-
-    return event;
-  };
-
-  it("starts empty on a new event", () => {
-    expect(Outbox.createMock().attemptHistory).toEqual([]);
-  });
-
-  it("reads a row written before attempt history existed as empty", () => {
-    const event = Outbox.fromDocument({
-      ...Outbox.createMock().toDocument(),
-      attemptHistory: undefined,
-    });
-
-    expect(event.attemptHistory).toEqual([]);
-  });
-
-  it("appends one entry per failure, oldest first", () => {
-    const event = failed(1);
-
-    expect(event.attemptHistory).toEqual([
-      {
-        at: expect.any(String),
-        name: "Error",
-        message: "boom",
-        // The frames the attempts section expands to reveal.
-        stack: expect.stringContaining("Error: boom"),
-      },
-    ]);
-  });
-
-  it("keeps only the ten most recent entries", () => {
-    const event = Outbox.createMock();
-
-    for (let i = 0; i < 14; i++) {
-      event.markAsFailed(new Error(`attempt-${i}`));
-    }
-
-    expect(event.attemptHistory).toHaveLength(10);
-    expect(event.attemptHistory.at(0).message).toBe("attempt-4");
-    expect(event.attemptHistory.at(-1).message).toBe("attempt-13");
-  });
-
-  it("truncates an entry's message to 512 characters", () => {
-    const event = failed(1, new Error("x".repeat(2000)));
-
-    expect(event.attemptHistory.at(-1).message).toHaveLength(512);
-  });
-
-  it("records the same reason as lastError", () => {
-    const event = failed(1, new TypeError("kaput"));
-
-    expect(event.attemptHistory.at(-1)).toMatchObject({
-      name: "TypeError",
-      message: "kaput",
-    });
-    expect(event.lastError).toMatchObject({
-      name: "TypeError",
-      message: "kaput",
-    });
-  });
-
-  it("appends nothing when markAsFailed is called with no error", () => {
-    const event = failed(2);
-
-    event.markAsFailed();
-
-    expect(event.attemptHistory).toHaveLength(2);
-  });
-
-  it("leaves the history intact on markAsComplete", () => {
-    const event = failed(2);
-
-    event.markAsComplete();
-
-    expect(event.status).toBe(OutboxStatus.COMPLETED);
-    expect(event.attemptHistory).toHaveLength(2);
-  });
-
-  it("carries the history onto the document it writes", () => {
-    const event = failed(1);
-
-    expect(event.toDocument().attemptHistory).toEqual(event.attemptHistory);
-  });
-
-  it("reads a stored history back off a document", () => {
-    const stored = [{ at: null, name: "ClaimExpired", message: "gone" }];
-    const event = Outbox.fromDocument({
-      ...Outbox.createMock().toDocument(),
-      attemptHistory: stored,
-    });
-
-    expect(event.attemptHistory).toEqual(stored);
-  });
-});
-
-describe("Outbox model expireAt", () => {
+describe("Outbox saves", () => {
   const NOW = new Date("2026-06-16T10:00:00.000Z");
   const NINETY_DAYS_ON = new Date("2026-09-14T10:00:00.000Z");
 
@@ -304,16 +127,20 @@ describe("Outbox model expireAt", () => {
     vi.useRealTimers();
   });
 
-  it("is null on a new row, so nothing in flight is ever deleted", () => {
-    expect(Outbox.createMock().expireAt).toBeNull();
-  });
-
-  it("is the retention period past completion once the row completes", () => {
+  it("saves a completion with its deletion date", () => {
     const event = Outbox.createMock();
 
     event.markAsComplete();
 
-    expect(event.expireAt).toEqual(NINETY_DAYS_ON);
+    expect(event.save).toEqual({
+      state: {
+        status: "COMPLETED",
+        completionDate: NOW.toISOString(),
+        expireAt: NINETY_DAYS_ON,
+        claimedBy: null,
+        claimExpiresAt: null,
+      },
+    });
   });
 
   // Two readings of the clock can straddle a millisecond; a clock that moves
@@ -333,49 +160,58 @@ describe("Outbox model expireAt", () => {
     const event = Outbox.createMock();
     event.markAsComplete();
 
-    expect(event.expireAt.getTime() - Date.parse(event.completionDate)).toBe(
+    const { completionDate, expireAt } = event.save.state;
+
+    expect(expireAt.getTime() - Date.parse(completionDate)).toBe(
       NINETY_DAYS_ON.getTime() - NOW.getTime(),
     );
   });
 
-  it("is a Date, not a string - a TTL index ignores anything else", () => {
+  it("saves a failure with its attempt", () => {
+    const event = Outbox.createMock();
+
+    event.markAsFailed(new TypeError("boom"));
+
+    expect(event.save).toEqual({
+      state: {
+        status: OutboxStatus.FAILED,
+        lastError: { name: "TypeError", message: "boom" },
+        errorKey: "TypeError: boom",
+        completionDate: null,
+        expireAt: null,
+        claimedBy: null,
+        claimExpiresAt: null,
+      },
+      inc: { completionAttempts: 1 },
+      entries: [
+        {
+          kind: "attempt",
+          at: NOW.toISOString(),
+          name: "TypeError",
+          message: "boom",
+          stack: expect.stringContaining("TypeError: boom"),
+        },
+      ],
+    });
+  });
+
+  it("has no save until it is marked", () => {
+    expect(() => Outbox.createMock().save).toThrow(
+      "Outbox event has no pending save",
+    );
+  });
+
+  it("replaces the save of a completion that could not be written", () => {
     const event = Outbox.createMock();
 
     event.markAsComplete();
+    event.markAsFailed(new Error("mongo is down"));
 
-    expect(event.expireAt).toBeInstanceOf(Date);
-  });
-
-  it("is cleared again when the row fails", () => {
-    const event = Outbox.createMock();
-    event.markAsComplete();
-
-    event.markAsFailed(new Error("boom"));
-
-    expect(event.expireAt).toBeNull();
-  });
-
-  it("round-trips through a document", () => {
-    const event = Outbox.createMock();
-    event.markAsComplete();
-
-    const stored = Outbox.fromDocument(event.toDocument());
-
-    expect(stored.expireAt).toEqual(NINETY_DAYS_ON);
-  });
-
-  it("is written into the document the repository stores", () => {
-    const event = Outbox.createMock();
-    event.markAsComplete();
-
-    expect(event.toDocument().expireAt).toEqual(NINETY_DAYS_ON);
-  });
-
-  it("reads back as null off a row written before the field existed", () => {
-    const { expireAt, ...legacy } = Outbox.createMock().toDocument();
-
-    expect(expireAt).toBeNull();
-    expect(Outbox.fromDocument(legacy).expireAt).toBeNull();
+    expect(event.save.state).toMatchObject({
+      status: OutboxStatus.FAILED,
+      completionDate: null,
+      expireAt: null,
+    });
   });
 });
 
@@ -387,24 +223,5 @@ describe("Outbox model stamps", () => {
 
   it("carries the stamps it is given onto the document", () => {
     expect(Outbox.createMock(stamps).toDocument()).toMatchObject(stamps);
-  });
-
-  it("round-trips through toDocument and fromDocument", () => {
-    const document = Outbox.createMock(stamps).toDocument();
-
-    expect(Outbox.fromDocument(document).toDocument()).toMatchObject(stamps);
-  });
-
-  it("reads a row written before stamps existed without refusing it", () => {
-    const event = Outbox.fromDocument({
-      target: "arn:aws:sns:eu-west-2:000000000000:mock-topic",
-      event: {},
-      segregationRef: "1234",
-    });
-
-    expect(event).toMatchObject({
-      eventType: null,
-      refs: [],
-    });
   });
 });

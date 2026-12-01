@@ -47,7 +47,6 @@ describe("editInboxEventPayloadUseCase", () => {
       ID,
       expect.objectContaining({
         revision: 0,
-        original: STORED,
         session: SESSION,
       }),
     );

@@ -1,391 +1,136 @@
+import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
+import { toDetailDocument } from "../../events/event-detail.js";
 import {
   inboxDetailResponseSchema,
   outboxDetailResponseSchema,
 } from "./box-detail-response.schema.js";
 
-const aDetail = (overrides = {}) => ({
-  _id: "665f1c2e9a1b2c3d4e5f6a7b",
-  type: "cloud.defra.prd.fg-gas-backend.case.create.new",
+const AT = "2026-06-16T10:00:00.000Z";
+
+const HISTORY = [
+  { kind: "attempt", at: AT, name: "Error", message: "", stack: null },
+  { kind: "dead-lettered", at: null },
+  { kind: "payload-edited", at: AT, by: "ada", note: "why", before: { a: 1 } },
+  { kind: "redriven", at: AT, by: null },
+  {
+    kind: "purged",
+    at: AT,
+    by: "ada",
+    reasonCode: "SENT_IN_ERROR",
+    note: null,
+  },
+];
+
+const aRow = (overrides = {}) => ({
+  _id: new ObjectId("665f1c2e9a1b2c3d4e5f6a7b"),
+  event: { id: "evt-1", data: { clientRef: "REF-1" } },
+  payloadRevision: 2,
+  publicationDate: AT,
+  segregationRef: "GLD-9B2",
+  eventType: "CaseCreate",
+  refs: ["id:evt-1"],
   status: "DEAD_LETTER",
   completionAttempts: 5,
-  maxAttempts: 5,
-  segregationRef: "GLD-9B2",
-  event: { id: "evt-1", data: { clientRef: "REF-1" } },
-  lastError: { name: "TypeError", message: "boom", at: null },
-  lastResubmissionDate: null,
+  claimedBy: null,
+  claimExpiresAt: null,
   completionDate: null,
-  publicationDate: "2026-06-16T10:00:00.000Z",
-  attemptHistory: [],
-  payloadRevision: 0,
-  payloadIsPlainJson: true,
+  expireAt: null,
+  lastError: { name: "Error", message: "" },
+  errorKey: "Error",
+  history: HISTORY,
   ...overrides,
 });
 
-const anInbox = (overrides = {}) =>
-  aDetail({
-    messageId: "msg-1",
-    source: "GAS",
-    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-    eventTime: "2026-06-16T10:00:00.000Z",
+const BOXES = [
+  [
+    "inbox",
+    inboxDetailResponseSchema,
+    {
+      eventTime: AT,
+      messageId: "msg-1",
+      type: "t",
+      traceparent: "00-trace",
+      source: "GAS",
+    },
+  ],
+  ["outbox", outboxDetailResponseSchema, { target: "arn:some:topic" }],
+];
+
+const KASE = { workflowCode: "frps", caseRef: "ref-1", exists: false };
+
+describe.each(BOXES)("the %s detail response", (box, schema, boxFields) => {
+  const aDetail = (overrides = {}) => ({
+    ...toDetailDocument(aRow(boxFields), 5, box),
+    case: KASE,
     ...overrides,
   });
 
-const anOutbox = (overrides = {}) =>
-  aDetail({
-    target: "arn:aws:sns:eu-west-2:000000000000:cw__sns__create_case.fifo",
-    ...overrides,
-  });
-
-describe("inboxDetailResponseSchema", () => {
-  it("is labelled InboxEventDetail", () => {
-    expect(inboxDetailResponseSchema.describe().flags.label).toBe(
-      "InboxEventDetail",
+  it("names exactly the keys the detail serves", () => {
+    expect(Object.keys(schema.describe().keys).sort()).toEqual(
+      Object.keys(aDetail()).sort(),
     );
   });
 
-  it("accepts a whole inbox document", () => {
-    expect(inboxDetailResponseSchema.validate(anInbox()).error).toBeUndefined();
+  it("accepts every kind of history entry", () => {
+    expect(schema.validate(aDetail()).error).toBeUndefined();
   });
 
-  it("accepts an arbitrary event payload", () => {
-    const event = { anything: { at: "all" }, list: [1, 2, 3] };
+  it("accepts a row nothing has happened to", () => {
+    const { history, payloadRevision, ...row } = aRow(boxFields);
+    const detail = {
+      ...toDetailDocument({ ...row, status: "PUBLISHED" }, 5, box),
+      case: null,
+    };
 
-    expect(
-      inboxDetailResponseSchema.validate(anInbox({ event })).error,
-    ).toBeUndefined();
+    expect(schema.validate(detail).error).toBeUndefined();
   });
 
-  it("requires the event payload key", () => {
-    const { event, ...withoutEvent } = anInbox();
-
-    expect(
-      inboxDetailResponseSchema.validate(withoutEvent).error,
-    ).toBeDefined();
-  });
-
-  it.each([
-    ["claimedBy", "claim-token"],
-    ["claimedAt", "2026-06-16T10:00:00.000Z"],
-    ["claimExpiresAt", "2026-06-16T10:00:05.000Z"],
-  ])("rejects a %s", (field, value) => {
-    const { error } = inboxDetailResponseSchema.validate(
-      anInbox({ [field]: value }),
-    );
-
-    expect(error.message).toContain(field);
-  });
-
-  it("tolerates unknown fields from another service version", () => {
-    expect(
-      inboxDetailResponseSchema.validate(anInbox({ somethingNew: 1 })).error,
-    ).toBeUndefined();
-  });
-
-  it("requires maxAttempts", () => {
-    const { maxAttempts, ...without } = anInbox();
-
-    expect(inboxDetailResponseSchema.validate(without).error).toBeDefined();
-  });
-});
-
-describe("outboxDetailResponseSchema", () => {
-  it("is labelled OutboxEventDetail", () => {
-    expect(outboxDetailResponseSchema.describe().flags.label).toBe(
-      "OutboxEventDetail",
-    );
-  });
-
-  it("accepts a whole outbox document", () => {
-    expect(
-      outboxDetailResponseSchema.validate(anOutbox()).error,
-    ).toBeUndefined();
-  });
-
-  it("accepts the full target ARN", () => {
-    const { value } = outboxDetailResponseSchema.validate(anOutbox());
-
-    expect(value.target).toBe(
-      "arn:aws:sns:eu-west-2:000000000000:cw__sns__create_case.fifo",
-    );
-  });
-
-  it.each(["claimedBy", "claimedAt", "claimExpiresAt"])(
-    "rejects a %s",
+  it.each(["claimedBy", "lastError", "somethingNew"])(
+    "refuses a %s",
     (field) => {
       expect(
-        outboxDetailResponseSchema.validate(anOutbox({ [field]: "x" })).error,
-      ).toBeDefined();
-    },
-  );
-});
-
-describe("detail attemptHistory", () => {
-  const anEntry = {
-    at: "2026-06-16T10:00:00.000Z",
-    name: "ClaimExpired",
-    message: "claim expired before completion",
-    stack: null,
-  };
-
-  it("accepts an empty history on both boxes", () => {
-    expect(
-      inboxDetailResponseSchema.validate(anInbox({ attemptHistory: [] })).error,
-    ).toBeUndefined();
-    expect(
-      outboxDetailResponseSchema.validate(anOutbox({ attemptHistory: [] }))
-        .error,
-    ).toBeUndefined();
-  });
-
-  it("accepts a history of entries", () => {
-    expect(
-      inboxDetailResponseSchema.validate(
-        anInbox({ attemptHistory: [anEntry, { ...anEntry, at: null }] }),
-      ).error,
-    ).toBeUndefined();
-  });
-
-  it("requires the key, so a mapping gap fails a test rather than a render", () => {
-    const { attemptHistory, ...without } = anInbox();
-
-    expect(inboxDetailResponseSchema.validate(without).error).toBeDefined();
-  });
-
-  it("rejects null, an entry missing a name and a non-array", () => {
-    expect(
-      inboxDetailResponseSchema.validate(anInbox({ attemptHistory: null }))
-        .error,
-    ).toBeDefined();
-    expect(
-      inboxDetailResponseSchema.validate(
-        anInbox({ attemptHistory: [{ at: null, message: "x" }] }),
-      ).error,
-    ).toBeDefined();
-    expect(
-      inboxDetailResponseSchema.validate(anInbox({ attemptHistory: {} })).error,
-    ).toBeDefined();
-  });
-
-  it("allows an empty message, as lastError does", () => {
-    expect(
-      inboxDetailResponseSchema.validate(
-        anInbox({ attemptHistory: [{ ...anEntry, message: "" }] }),
-      ).error,
-    ).toBeUndefined();
-  });
-});
-
-describe("detail expireAt", () => {
-  it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])("accepts an ISO deletion date on a %s detail", (_box, schema, detail) => {
-    const value = detail({ expireAt: "2026-09-14T10:00:00.000Z" });
-
-    expect(schema.validate(value).error).toBeUndefined();
-  });
-
-  it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])(
-    "accepts a null deletion date on a %s detail - the row is not terminal",
-    (_box, schema, detail) => {
-      expect(schema.validate(detail({ expireAt: null })).error).toBeUndefined();
-    },
-  );
-
-  it("rejects a deletion date that is not a date", () => {
-    const value = anInbox({ expireAt: "never" });
-
-    expect(inboxDetailResponseSchema.validate(value).error).toBeDefined();
-  });
-
-  it("names PURGED among the statuses a row can hold", () => {
-    const { status } = inboxDetailResponseSchema.describe().keys;
-
-    expect(status.flags.description).toContain("PURGED");
-  });
-});
-
-describe("detail lastPurge", () => {
-  const aPurge = (overrides = {}) => ({
-    at: "2026-06-16T11:00:00.000Z",
-    by: "ada",
-    reasonCode: "BROKEN_PAYLOAD",
-    note: "no caseRef",
-    ...overrides,
-  });
-
-  it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])("accepts a purge record on a %s detail", (_box, schema, detail) => {
-    expect(
-      schema.validate(detail({ lastPurge: aPurge() })).error,
-    ).toBeUndefined();
-  });
-
-  it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])(
-    "accepts a null purge record on a %s detail - the row was never purged",
-    (_box, schema, detail) => {
-      expect(
-        schema.validate(detail({ lastPurge: null })).error,
-      ).toBeUndefined();
-    },
-  );
-
-  it("accepts a record with no note and no operator", () => {
-    const value = anInbox({ lastPurge: aPurge({ by: null, note: null }) });
-
-    expect(inboxDetailResponseSchema.validate(value).error).toBeUndefined();
-  });
-
-  it("rejects a purge time that is not a date", () => {
-    const value = anInbox({ lastPurge: aPurge({ at: "whenever" }) });
-
-    expect(inboxDetailResponseSchema.validate(value).error).toBeDefined();
-  });
-
-  it("is named in the contract rather than let through by .unknown()", () => {
-    expect(inboxDetailResponseSchema.describe().keys).toHaveProperty(
-      "lastPurge",
-    );
-    expect(outboxDetailResponseSchema.describe().keys).toHaveProperty(
-      "lastPurge",
-    );
-  });
-});
-
-describe("detail purgeDeletionDate", () => {
-  it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])(
-    "accepts a projected deletion date on a %s detail",
-    (_box, schema, detail) => {
-      const value = detail({ purgeDeletionDate: "2026-12-14T10:00:00.000Z" });
-
-      expect(schema.validate(value).error).toBeUndefined();
+        schema.validate(aDetail({ [field]: "x" })).error.message,
+      ).toContain(field);
     },
   );
 
   it.each([
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ])(
-    "accepts a null projected deletion date on a %s detail",
-    (_box, schema, detail) => {
-      expect(
-        schema.validate(detail({ purgeDeletionDate: null })).error,
-      ).toBeUndefined();
-    },
-  );
+    "event",
+    "maxAttempts",
+    "payloadRevision",
+    "payloadIsPlainJson",
+    "history",
+  ])("requires %s", (field) => {
+    const { [field]: _, ...without } = aDetail();
 
-  it("rejects one that is not a date", () => {
-    const value = anInbox({ purgeDeletionDate: "soon" });
-
-    expect(inboxDetailResponseSchema.validate(value).error).toBeDefined();
-  });
-
-  it("is named in the contract rather than let through by .unknown()", () => {
-    expect(inboxDetailResponseSchema.describe().keys).toHaveProperty(
-      "purgeDeletionDate",
-    );
-    expect(outboxDetailResponseSchema.describe().keys).toHaveProperty(
-      "purgeDeletionDate",
-    );
-  });
-});
-
-describe("detail payload edit fields", () => {
-  const schemas = [
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ];
-
-  const anEdit = {
-    at: "2026-06-16T11:00:00.000Z",
-    by: "ada",
-    note: "amount was a string",
-  };
-
-  it.each(schemas)("names every edit field in the %s schema", (_, schema) => {
-    const keys = Object.keys(schema.describe().keys);
-
-    expect(keys).toEqual(
-      expect.arrayContaining([
-        "payloadRevision",
-        "lastEdit",
-        "originalPayload",
-        "payloadIsPlainJson",
-      ]),
-    );
-  });
-
-  it.each(schemas)("accepts a %s row never edited", (_, schema, aRow) => {
-    expect(
-      schema.validate(aRow({ lastEdit: null, originalPayload: null })).error,
-    ).toBeUndefined();
-  });
-
-  it.each(schemas)("accepts an edited %s row", (_, schema, aRow) => {
-    const { error } = schema.validate(
-      aRow({
-        payloadRevision: 2,
-        lastEdit: anEdit,
-        originalPayload: { id: "evt-1" },
-        payloadIsPlainJson: false,
-      }),
-    );
-
-    expect(error).toBeUndefined();
-  });
-
-  it.each(["payloadRevision", "payloadIsPlainJson"])("requires %s", (field) => {
-    const { [field]: _, ...without } = anInbox();
-
-    expect(inboxDetailResponseSchema.validate(without).error).toBeDefined();
+    expect(schema.validate(without).error).toBeDefined();
   });
 
   it.each([
     ["a negative revision", { payloadRevision: -1 }],
     ["a fractional revision", { payloadRevision: 1.5 }],
     ["a non-boolean plain JSON flag", { payloadIsPlainJson: "yes" }],
-    ["an edit time that is not a date", { lastEdit: { ...anEdit, at: "x" } }],
-    ["an original payload that is not an object", { originalPayload: [] }],
-  ])("rejects %s", (_, overrides) => {
-    expect(
-      inboxDetailResponseSchema.validate(anInbox(overrides)).error,
-    ).toBeDefined();
+    ["a deletion date that is not a date", { expireAt: "never" }],
+    ["a projected date that is not a date", { purgeDeletionDate: "soon" }],
+    ["a history that is not an array", { history: {} }],
+    ["a case with no existence flag", { case: { caseRef: "ref-1" } }],
+  ])("refuses %s", (_, overrides) => {
+    expect(schema.validate(aDetail(overrides)).error).toBeDefined();
+  });
+
+  it("names PURGED among the statuses a row can hold", () => {
+    expect(schema.describe().keys.status.flags.description).toContain("PURGED");
   });
 });
 
-describe("the event's case", () => {
-  const SCHEMAS = [
-    ["inbox", inboxDetailResponseSchema, anInbox],
-    ["outbox", outboxDetailResponseSchema, anOutbox],
-  ];
-
-  it.each(SCHEMAS)("accepts a %s row naming a case", (_, schema, aRow) => {
-    const kase = { workflowCode: "frps", caseRef: "ref-1", exists: false };
-
-    expect(schema.validate(aRow({ case: kase })).error).toBeUndefined();
-  });
-
-  it.each(SCHEMAS)("accepts a %s row naming none", (_, schema, aRow) => {
-    expect(schema.validate(aRow({ case: null })).error).toBeUndefined();
-  });
-
-  it("refuses a case with no existence flag", () => {
-    expect(
-      inboxDetailResponseSchema.validate(
-        anInbox({ case: { workflowCode: "frps", caseRef: "ref-1" } }),
-      ).error,
-    ).toBeDefined();
+describe("the detail response labels", () => {
+  it("are InboxEventDetail and OutboxEventDetail", () => {
+    expect(inboxDetailResponseSchema.describe().flags.label).toBe(
+      "InboxEventDetail",
+    );
+    expect(outboxDetailResponseSchema.describe().flags.label).toBe(
+      "OutboxEventDetail",
+    );
   });
 });

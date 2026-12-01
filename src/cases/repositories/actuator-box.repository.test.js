@@ -1,6 +1,8 @@
 import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vitest";
 import { db } from "../../common/mongo-client.js";
+import { append, appendEdit } from "../../events/event-history.js";
+import { nextRevision } from "../../events/payload-revision.js";
 import { actuatorBoxQueries } from "./actuator-box.repository.js";
 
 vi.mock("../../common/mongo-client.js");
@@ -19,10 +21,12 @@ const queriesFor = (overrides = {}) =>
   });
 
 describe("actuatorBoxQueries detail and status", () => {
-  it("projects the claim fields away from the detail, with the box's retry cap", async () => {
-    const findOne = vi
-      .fn()
-      .mockResolvedValue({ _id: new ObjectId(ID), status: "DEAD_LETTER" });
+  it("reads the detail from the primary, without the claim fields, with the box's retry cap", async () => {
+    const findOne = vi.fn().mockResolvedValue({
+      _id: new ObjectId(ID),
+      status: "DEAD_LETTER",
+      event: {},
+    });
     db.collection.mockReturnValue({ findOne });
 
     const detail = await queriesFor().findDetailById(ID);
@@ -30,7 +34,8 @@ describe("actuatorBoxQueries detail and status", () => {
     expect(findOne).toHaveBeenCalledWith(
       { _id: new ObjectId(ID) },
       {
-        projection: { claimedBy: 0, claimedAt: 0, claimExpiresAt: 0 },
+        projection: { claimedBy: 0, claimExpiresAt: 0 },
+        readPreference: "primary",
         maxTimeMS: MAX_TIME_MS,
       },
     );
@@ -61,6 +66,35 @@ describe("actuatorBoxQueries detail and status", () => {
   });
 });
 
+describe("actuatorBoxQueries findAttemptStatusById", () => {
+  it("reads the status and the count alone from the primary, with the box's retry cap", async () => {
+    const findOne = vi
+      .fn()
+      .mockResolvedValue({ status: "FAILED", completionAttempts: 2 });
+    db.collection.mockReturnValue({ findOne });
+
+    expect(await queriesFor().findAttemptStatusById(ID)).toEqual({
+      status: "FAILED",
+      completionAttempts: 2,
+      maxAttempts: 7,
+    });
+    expect(findOne).toHaveBeenCalledWith(
+      { _id: new ObjectId(ID) },
+      {
+        projection: { _id: 0, status: 1, completionAttempts: 1 },
+        readPreference: "primary",
+        maxTimeMS: MAX_TIME_MS,
+      },
+    );
+  });
+
+  it("answers null for an unknown id", async () => {
+    db.collection.mockReturnValue({ findOne: vi.fn().mockResolvedValue(null) });
+
+    expect(await queriesFor().findAttemptStatusById(ID)).toBeNull();
+  });
+});
+
 describe("actuatorBoxQueries redriveById", () => {
   it("redrives with one conditional update filtered on the redrivable statuses", async () => {
     const _id = new ObjectId(ID);
@@ -74,13 +108,9 @@ describe("actuatorBoxQueries redriveById", () => {
         {
           $set: {
             status: "AGAIN",
-            retryable: true,
             completionAttempts: 0,
-            attemptHistory: [],
-            lastRedrive: { $literal: { at: expect.any(String), by: "ada" } },
             expireAt: null,
             claimedBy: null,
-            claimedAt: null,
             claimExpiresAt: null,
             errorKey: {
               $cond: [
@@ -89,9 +119,12 @@ describe("actuatorBoxQueries redriveById", () => {
                 "$errorKey",
               ],
             },
-            payloadRevision: {
-              $add: [{ $ifNull: ["$payloadRevision", 0] }, 1],
-            },
+            payloadRevision: nextRevision,
+            history: append({
+              kind: "redriven",
+              at: expect.any(String),
+              by: "ada",
+            }),
           },
         },
       ],
@@ -104,31 +137,19 @@ describe("actuatorBoxQueries redriveById", () => {
       updateOne: vi.fn().mockResolvedValue({ matchedCount: 0 }),
     });
 
-    expect(await queriesFor().redriveById(ID)).toBe(false);
+    expect(await queriesFor().redriveById(ID, { by: null })).toBe(false);
   });
 
   it("accepts a PURGED row as well as a DEAD_LETTER one", async () => {
     const updateOne = vi.fn().mockResolvedValue({ matchedCount: 1 });
     db.collection.mockReturnValue({ updateOne });
 
-    await queriesFor().redriveById(ID);
+    await queriesFor().redriveById(ID, { by: null });
 
     const [filter] = updateOne.mock.calls.at(-1);
 
     expect(filter.status.$in).toContain("PURGED");
     expect(filter.status.$in).toContain("DEAD_LETTER");
-  });
-
-  it("does not touch lastPurge, so a redriven row still knows it was purged", async () => {
-    const updateOne = vi.fn().mockResolvedValue({ matchedCount: 1 });
-    db.collection.mockReturnValue({ updateOne });
-
-    await queriesFor().redriveById(ID);
-
-    const [, update] = updateOne.mock.calls.at(-1);
-
-    expect(update[0].$set).not.toHaveProperty("lastPurge");
-    expect(JSON.stringify(update)).not.toContain("lastPurge");
   });
 });
 
@@ -159,14 +180,22 @@ describe("actuatorBoxQueries purgeById", () => {
       note: "duplicate",
     });
 
-    expect(update.$set.status).toBe("PURGED");
-    expect(update.$set.lastPurge).toEqual({
-      at: expect.any(String),
-      by: "ada",
-      reasonCode: "SENT_IN_ERROR",
-      note: "duplicate",
-    });
-    expect(update.$set.expireAt).toBeInstanceOf(Date);
+    expect(update).toEqual([
+      {
+        $set: {
+          status: "PURGED",
+          expireAt: expect.any(Date),
+          payloadRevision: nextRevision,
+          history: append({
+            kind: "purged",
+            at: expect.any(String),
+            by: "ada",
+            reasonCode: "SENT_IN_ERROR",
+            note: "duplicate",
+          }),
+        },
+      },
+    ]);
   });
 
   // The update joins the caller's transaction, so it commits with the audit
@@ -209,7 +238,6 @@ describe("actuatorBoxQueries findEditableById", () => {
           status: 1,
           payloadRevision: 1,
           event: 1,
-          lastEdit: 1,
         },
         session: "session",
         maxTimeMS: MAX_TIME_MS,
@@ -225,7 +253,6 @@ describe("actuatorBoxQueries findEditableById", () => {
 });
 
 describe("actuatorBoxQueries editPayloadById", () => {
-  const STORED = { id: "evt-1", data: { amount: "12" } };
   const EDITED = { id: "evt-1", type: "t.new", data: { amount: 12 } };
 
   const editCall = async (command, overrides) => {
@@ -236,20 +263,19 @@ describe("actuatorBoxQueries editPayloadById", () => {
       event: EDITED,
       by: "ada",
       note: "why",
-      original: STORED,
       ...command,
     });
 
     return updateOne.mock.calls.at(-1);
   };
 
-  it("fences a first edit on the redrivable statuses and a missing, null or 0 counter", async () => {
+  it("fences a first edit on the redrivable statuses and a missing counter", async () => {
     const [filter] = await editCall({ revision: 0 });
 
     expect(filter).toEqual({
       _id: new ObjectId(ID),
       status: { $in: ["DEAD_LETTER", "PURGED"] },
-      payloadRevision: { $in: [null, 0] },
+      payloadRevision: { $exists: false },
     });
   });
 
@@ -259,21 +285,18 @@ describe("actuatorBoxQueries editPayloadById", () => {
     expect(filter.payloadRevision).toBe(2);
   });
 
-  it("keeps the original on the first edit alone", async () => {
-    const [, first] = await editCall({ revision: 0 });
-    const [, second] = await editCall({ revision: 1, original: undefined });
-
-    expect(first.$set.originalPayload).toBe(STORED);
-    expect(second.$set).not.toHaveProperty("originalPayload");
-  });
-
   it("replaces the payload, counts the edit and records who made it and why", async () => {
-    const [, update] = await editCall({ revision: 1, original: undefined });
+    const [, [{ $set }]] = await editCall({ revision: 1 });
 
-    expect(update.$set).toEqual({
-      event: EDITED,
+    expect($set).toEqual({
+      event: { $literal: EDITED },
       payloadRevision: 2,
-      lastEdit: { at: expect.any(String), by: "ada", note: "why" },
+      history: appendEdit({
+        kind: "payload-edited",
+        at: expect.any(String),
+        by: "ada",
+        note: "why",
+      }),
     });
   });
 
@@ -283,7 +306,7 @@ describe("actuatorBoxQueries editPayloadById", () => {
       { editColumns: (event) => ({ type: event.type }) },
     );
 
-    expect(update.$set.type).toBe("t.new");
+    expect(update[0].$set.type).toEqual({ $literal: "t.new" });
   });
 
   it("passes the caller's session to the update", async () => {

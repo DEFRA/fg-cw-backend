@@ -9,8 +9,6 @@ import {
   findEventTypeInAnyEnvironment,
 } from "./event-types.js";
 
-export const STAMPED_FIELDS = ["eventType", "refs"];
-
 const unrecognised = { name: UNRECOGNISED, refs: () => [] };
 
 // A type this service declares for another box is not one this box lists.
@@ -78,8 +76,3 @@ export const backfillInboxStamps = (doc) => {
     { segregationRef: doc.segregationRef, traceparent: doc.traceparent },
   );
 };
-
-export const withoutStamps = (document) =>
-  Object.fromEntries(
-    Object.entries(document).filter(([key]) => !STAMPED_FIELDS.includes(key)),
-  );

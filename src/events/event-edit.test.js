@@ -17,9 +17,10 @@ import {
   isStaleEdit,
   staleEdit,
 } from "./event-edit.js";
+import { appendEdit } from "./event-history.js";
 import { payloadHash } from "./payload-changes.js";
 
-const AT = new Date("2026-06-16T10:00:00.000Z");
+const AT = "2026-06-16T10:00:00.000Z";
 
 const STORED = { id: "evt-1", data: { amount: "12" } };
 const EDITED = { id: "evt-1", data: { amount: 12 } };
@@ -44,7 +45,7 @@ const anEdit = (overrides = {}) => ({
   by: "ada",
   note: "amount was a string",
   revision: 0,
-  original: STORED,
+  inboxColumns: {},
   at: AT,
   ...overrides,
 });
@@ -219,10 +220,10 @@ describe("editFailureReason", () => {
 });
 
 describe("editFence", () => {
-  it("matches a row never edited on a missing, null or 0 counter", () => {
+  it("matches a row never edited on a missing counter", () => {
     expect(editFence(0)).toEqual({
       status: { $in: ["DEAD_LETTER", "PURGED"] },
-      payloadRevision: { $in: [null, 0] },
+      payloadRevision: { $exists: false },
     });
   });
 
@@ -237,6 +238,10 @@ describe("isStaleEdit", () => {
     expect(isStaleEdit({}, 1)).toBe(true);
   });
 
+  it.each([null, "0"])("throws on a revision of %o", (payloadRevision) => {
+    expect(() => isStaleEdit({ payloadRevision }, 0)).toThrow(TypeError);
+  });
+
   it("is stale unless the revision is the row's", () => {
     expect(isStaleEdit({ payloadRevision: 2 }, 2)).toBe(false);
     expect(isStaleEdit({ payloadRevision: 2 }, 1)).toBe(true);
@@ -245,38 +250,20 @@ describe("isStaleEdit", () => {
 
 describe("editUpdate", () => {
   it("replaces the payload, bumps the counter and records the edit", () => {
-    expect(editUpdate(anEdit({ revision: 2, original: undefined }))).toEqual({
-      $set: {
-        event: EDITED,
-        payloadRevision: 3,
-        lastEdit: {
-          at: "2026-06-16T10:00:00.000Z",
-          by: "ada",
-          note: "amount was a string",
+    expect(editUpdate(anEdit({ revision: 2 }))).toEqual([
+      {
+        $set: {
+          event: { $literal: EDITED },
+          payloadRevision: 3,
+          history: appendEdit({
+            kind: "payload-edited",
+            at: AT,
+            by: "ada",
+            note: "amount was a string",
+          }),
         },
       },
-    });
-  });
-
-  it("keeps the original on the first edit", () => {
-    expect(editUpdate(anEdit({ revision: 0 })).$set).toMatchObject({
-      payloadRevision: 1,
-      originalPayload: STORED,
-    });
-  });
-
-  it("leaves the first edit's original alone on any later one", () => {
-    expect(
-      editUpdate(anEdit({ revision: 1, original: undefined })).$set,
-    ).not.toHaveProperty("originalPayload");
-  });
-
-  // A purge or a redrive moves the revision on without an edit.
-  it("keeps an original given past revision 0", () => {
-    expect(editUpdate(anEdit({ revision: 1 })).$set).toMatchObject({
-      payloadRevision: 2,
-      originalPayload: STORED,
-    });
+    ]);
   });
 
   it("sets the inbox columns derived from the new envelope", () => {
@@ -285,12 +272,15 @@ describe("editUpdate", () => {
         anEdit({
           inboxColumns: { type: "new.type", eventTime: "2026-06-17T00:00:00Z" },
         }),
-      ).$set,
-    ).toMatchObject({ type: "new.type", eventTime: "2026-06-17T00:00:00Z" });
+      )[0].$set,
+    ).toMatchObject({
+      type: { $literal: "new.type" },
+      eventTime: { $literal: "2026-06-17T00:00:00Z" },
+    });
   });
 
   it("never touches the status, so the row stays where it is", () => {
-    expect(editUpdate(anEdit()).$set).not.toHaveProperty("status");
+    expect(editUpdate(anEdit())[0].$set).not.toHaveProperty("status");
   });
 });
 
