@@ -71,6 +71,27 @@ describe("formatFunctions", () => {
     });
   });
 
+  describe("pounds", () => {
+    it("shows whole pounds with thousands separators", () => {
+      expect(formatFunctions.pounds(150000)).toBe("£150,000");
+      expect(formatFunctions.pounds(95000.4)).toBe("£95,000");
+    });
+
+    it("leaves a missing value blank", () => {
+      expect(formatFunctions.pounds("")).toBe("");
+    });
+  });
+
+  describe("percentage", () => {
+    it("adds a percent sign", () => {
+      expect(formatFunctions.percentage(82)).toBe("82%");
+    });
+
+    it("leaves a missing value blank", () => {
+      expect(formatFunctions.percentage("")).toBe("");
+    });
+  });
+
   describe("penniesToPounds", () => {
     it("should convert pennies to pounds with proper formatting", () => {
       const result = formatFunctions.penniesToPounds(35150);

@@ -54,7 +54,11 @@ describe("Issue", () => {
 
     expect(() => issue.complete(two, actor)).toThrow(IssueRuleError);
     expect(() =>
-      issue.recordCustomerContact(two, new CustomerContact({ crmId: "X" }), actor),
+      issue.recordCustomerContact(
+        two,
+        new CustomerContact({ crmId: "X" }),
+        actor,
+      ),
     ).toThrow(IssueRuleError);
   });
 
@@ -112,7 +116,9 @@ describe("Issue", () => {
 
 describe("CustomerContact", () => {
   it("requires a CRM ID and builds the case note", () => {
-    expect(() => new CustomerContact({ crmId: "  " })).toThrow("Enter the CRM ID");
+    expect(() => new CustomerContact({ crmId: "  " })).toThrow(
+      "Enter the CRM ID",
+    );
     expect(new CustomerContact({ crmId: "CRM-1" }).caseNoteText).toBe(
       "CRM ID: CRM-1",
     );
@@ -130,12 +136,12 @@ describe("IssueKey", () => {
     expect(IssueKey.fromToken("water-management", token, ["sbi"]).hash).toBe(
       key.hash,
     );
-    expect(() => IssueKey.fromToken("water-management", token, ["crn"])).toThrow(
-      IssueRuleError,
-    );
-    expect(() => IssueKey.fromToken("water-management", "bad", ["sbi"])).toThrow(
-      IssueRuleError,
-    );
+    expect(() =>
+      IssueKey.fromToken("water-management", token, ["crn"]),
+    ).toThrow(IssueRuleError);
+    expect(() =>
+      IssueKey.fromToken("water-management", "bad", ["sbi"]),
+    ).toThrow(IssueRuleError);
   });
 
   it("keeps string and number values distinct", () => {

@@ -1,5 +1,8 @@
 import { logger } from "./logger.js";
 
+const isBlank = (value) =>
+  value === "" || value === null || value === undefined;
+
 export const formatFunctions = {
   formatDate: (value) => {
     const date = new Date(value);
@@ -22,6 +25,14 @@ export const formatFunctions = {
     const pounds = Number(value) / 100;
     return `£${pounds.toFixed(2)}`;
   },
+
+  // Whole pounds, as grant values are shown in lists: 150000 -> "£150,000".
+  pounds: (value) =>
+    isBlank(value)
+      ? ""
+      : `£${Number(value).toLocaleString("en-GB", { maximumFractionDigits: 0 })}`,
+
+  percentage: (value) => (isBlank(value) ? "" : `${value}%`),
 
   formatDateTime: (value) => {
     const date = new Date(value);

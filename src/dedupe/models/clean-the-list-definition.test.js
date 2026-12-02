@@ -34,13 +34,13 @@ const workflow = {
 };
 
 describe("CleanTheListDefinition", () => {
-  it("compiles the grant configuration into narrow source paths", () => {
+  it("compiles both tables with one shape and reads only what they need", () => {
     const definition = CleanTheListDefinition.compile(fixture);
 
     expect(definition.keys).toEqual([
       { name: "sbi", label: "SBI", path: "payload.identifiers.sbi" },
     ]);
-    expect(definition.sources.map(({ path }) => path)).toEqual([
+    expect(definition.payloadPaths).toEqual([
       "payload.answers.applicant.business.name",
       "payload.answers.totalGrantValue",
       "payload.answers.project.location.easting",
@@ -51,43 +51,89 @@ describe("CleanTheListDefinition", () => {
       "payload.answers.project.items.pipework",
       "payload.answers.project.items.waterSource",
     ]);
-    expect(definition.summary.sort).toEqual([
-      { column: "issue", field: "sbi", direction: 1 },
-    ]);
+    expect(definition.summary.sort).toEqual([{ field: "sbi", direction: 1 }]);
+    expect(definition.issue.fields.submitted).toEqual({
+      source: { kind: "path", path: "createdAt" },
+    });
     expect(definition.isClosed("APPLICATION_REJECTED")).toBe(true);
     expect(() => definition.assertFits(workflow)).not.toThrow();
+  });
+
+  it("lets an application's row read its issue, with the same functions", () => {
+    const definition = CleanTheListDefinition.compile(
+      withChange((c) => {
+        c.issue.fields.issueStatus = "@.issue.status.text";
+        c.issue.fields.others = "function:count(@.issue.cases)";
+      }),
+    );
+
+    expect(definition.issue.fields.others.source).toEqual({
+      kind: "call",
+      name: "count",
+      collection: "issue.cases",
+    });
   });
 
   it.each([
     [
       "an unknown function",
-      (c) => (c.summary.columns[0].data.sbi = "function:avg(@.cases)"),
+      (c) => (c.summary.fields.sbi = "function:avg(@.cases)"),
       "unknown or malformed function",
     ],
     [
-      "a function on the issue page",
-      (c) => (c.issue.columns[0].data.caseRef = "function:count(@.cases)"),
-      "functions are only available on the summary",
+      "a collection the row does not have",
+      (c) => (c.issue.fields.caseRef = "function:count(@.cases)"),
+      "unknown collection @.cases",
     ],
     [
-      "a case value on the summary",
-      (c) => (c.summary.columns[0].data.sbi = "$case.caseRef"),
-      "case values are only available on the issue page",
+      "an application value on the summary",
+      (c) => (c.summary.fields.sbi = "@.caseRef"),
+      "unknown value @.caseRef",
     ],
     [
-      "a reference to another column",
-      (c) => (c.summary.columns[1].components[0].text = "@.sbi"),
-      "unknown reference @.sbi",
+      "an unknown issue value on the issue page",
+      (c) => (c.issue.fields.caseRef = "@.issue.version"),
+      "unknown value @.issue.version",
     ],
     [
-      "an unknown sort value",
-      (c) => (c.issue.sort[0].value = "@.date.missing"),
-      "unknown value @.date.missing",
+      "a cell reading an undeclared field",
+      (c) => (c.summary.rows[1].text = "@.caseRef"),
+      "unknown field @.caseRef",
     ],
     [
-      "an expression in literal text",
-      (c) => (c.summary.columns[1].components[0].text = "$issue.status"),
-      "unsupported expression",
+      "a reference joined to other text",
+      (c) => (c.issue.rows[2].text = "@.score%"),
+      "put spaces around a reference",
+    ],
+    [
+      "a cell reading the case directly",
+      (c) => (c.summary.rows[1].text = "$.payload.answers.score"),
+      "cells can only read the row's fields",
+    ],
+    [
+      "an unknown format",
+      (c) => (c.issue.rows[3].format = "currency"),
+      "unknown format currency",
+    ],
+    [
+      "an unknown component",
+      (c) => (c.issue.rows[0].component = "case-status"),
+      "unknown component case-status",
+    ],
+    [
+      "a nested data reference",
+      (c) => (c.issue.rows[1].rowsRef = "$.payload.answers.parcels[*]"),
+      "rowsRef is not available here",
+    ],
+    [
+      "a head that does not match the rows",
+      (c) => c.issue.head.pop(),
+      "head and rows need one entry per column",
+    ],
+    [
+      "an unknown sort field",
+      (c) => (c.issue.sort[0].field = "missing"),
+      "unknown field missing",
     ],
   ])("refuses %s", (_name, change, message) => {
     expect(() => CleanTheListDefinition.compile(withChange(change))).toThrow(

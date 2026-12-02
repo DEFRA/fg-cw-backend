@@ -15,6 +15,28 @@ export const issueStatusComponent = (status) => ({
   ...issueStatusTag[status],
 });
 
+// What a configured field sees as an issue's or a case's `status`, so one
+// `status` cell reads the same way on both tables.
+export const issueStatusView = (status) => ({
+  code: status,
+  ...issueStatusTag[status],
+});
+
+const themeColours = {
+  NEUTRAL: "grey",
+  INFO: "blue",
+  NOTICE: "yellow",
+  ERROR: "red",
+  WARN: "orange",
+  SUCCESS: "green",
+};
+
+export const caseStatusView = (code, status) => ({
+  code,
+  text: status?.name ?? code,
+  colour: themeColours[status?.theme] ?? "grey",
+});
+
 const encode = encodeURIComponent;
 
 // Frontend routes. The BFF owns them so the frontend never builds a URL.
@@ -25,33 +47,6 @@ export const hrefs = {
   issue: (page, key) => `${hrefs.page(page)}/issues/${key.token}`,
   assign: (page) => `${hrefs.page(page)}/assign`,
   case: (caseId) => `/cases/${caseId}`,
-};
-
-const gbp = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "GBP",
-  maximumFractionDigits: 0,
-});
-const date = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Europe/London",
-});
-
-const formats = {
-  currency: (value) => (typeof value === "number" ? gbp.format(value) : value),
-  number: (value) =>
-    typeof value === "number" ? value.toLocaleString("en-GB") : value,
-  date: (value) => {
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? value : date.format(parsed);
-  },
-};
-
-export const formatValue = (value, format) => {
-  if (value === null || value === undefined || value === "") return "";
-  return String(format ? formats[format](value) : value);
 };
 
 export const issueTitle = (definition, key) =>

@@ -45,7 +45,7 @@ const viewSummary = async (command) => {
   const entries = await loadIssues(page);
   return createPageResponse({
     user: command.user,
-    data: buildSummaryViewModel({
+    data: await buildSummaryViewModel({
       page,
       entries,
       navigation: await navigationFor(page, command.user),
@@ -64,13 +64,13 @@ export const renderIssuePage = async (page, key, user, extra = {}) => {
   return createPageResponse({
     user,
     data: {
-      ...buildIssueViewModel({
+      ...(await buildIssueViewModel({
         page,
         membership,
         issue,
         navigation: await navigationFor(page, user),
         canWork: canWork(user),
-      }),
+      })),
       ...extra,
     },
   });

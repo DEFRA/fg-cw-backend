@@ -1,10 +1,10 @@
 import Joi from "joi";
 import { requiredRolesSchema } from "../../cases/schemas/requiredRoles.schema.js";
 
-// Only direct paths into a case may be read. Payload is immutable submitted
-// data, so it is the only payload a grouping key or column may depend on.
-export const casePath = Joi.string()
-  .pattern(/^\$case\.(payload(\.[a-zA-Z][\w]*)+|caseRef|createdAt|status)$/)
+// A grouping key is a direct path into a case's submitted payload, which is
+// immutable, so an application never moves between issues.
+export const groupByPath = Joi.string()
+  .pattern(/^@\.payload(\.[a-zA-Z]\w*)+$/)
   .custom((value, helpers) =>
     /(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(value)
       ? helpers.error("any.invalid")
@@ -21,80 +21,32 @@ const scalar = Joi.alternatives().try(
   Joi.boolean(),
 );
 
-const dataValue = Joi.alternatives().try(
+// A field reads the row's issue or case: a `@.` path, a `function:` over one
+// of its collections, or a literal. `format` is a platform format name.
+export const fieldValue = Joi.alternatives().try(
   scalar,
   Joi.object({
     value: Joi.string().required(),
-    format: Joi.string().valid("currency", "date", "number").required(),
+    format: Joi.string().required(),
   }),
 );
-
-const text = Joi.string().allow("");
-
-// Components the frontend already renders, plus three the BFF expands:
-// issue-status and case-status become `status`, key-value-list drops empty rows.
-const component = Joi.object({
-  component: Joi.string()
-    .valid(
-      "url",
-      "text",
-      "hint",
-      "status",
-      "issue-status",
-      "case-status",
-      "key-value-list",
-    )
-    .required(),
-  text: Joi.when("component", {
-    is: "key-value-list",
-    then: Joi.forbidden(),
-    otherwise: text.required(),
-  }),
-  href: Joi.when("component", {
-    is: "url",
-    then: Joi.string().valid("@.href").required(),
-    otherwise: Joi.forbidden(),
-  }),
-  classes: Joi.string(),
-  colour: Joi.when("component", {
-    is: "status",
-    then: Joi.string().pattern(/^[a-z-]+$/),
-    otherwise: Joi.forbidden(),
-  }),
-  rows: Joi.when("component", {
-    is: "key-value-list",
-    then: Joi.array()
-      .items(Joi.object({ label: text.required(), text: text.required() }))
-      .min(1)
-      .required(),
-    otherwise: Joi.forbidden(),
-  }),
-  emptyText: Joi.when("component", {
-    is: "key-value-list",
-    then: text,
-    otherwise: Joi.forbidden(),
-  }),
-});
-
-const column = Joi.object({
-  id: name.required(),
-  heading: Joi.string().required(),
-  data: Joi.object().pattern(name, dataValue).required(),
-  components: Joi.array().items(component).min(1).required(),
-});
 
 const sort = Joi.array()
   .items(
     Joi.object({
-      value: Joi.string().required(),
+      field: Joi.string().required(),
       order: Joi.string().valid("ascending", "descending").required(),
     }),
   )
   .min(1)
   .required();
 
+// The platform table component (head and one cell per column), filled from
+// `fields` rather than from a `rowsRef`. Cells are checked by the compiler.
 const table = Joi.object({
-  columns: Joi.array().items(column).min(1).unique("id").required(),
+  fields: Joi.object().pattern(name, fieldValue).min(1).required(),
+  head: Joi.array().items(Joi.object()).min(1).required(),
+  rows: Joi.array().items(Joi.object()).min(1).required(),
   sort,
 });
 
@@ -111,14 +63,14 @@ export const cleanTheListConfigurationSchema = Joi.object({
       Joi.object({
         name: name.required(),
         label: Joi.string().required(),
-        value: casePath.required(),
+        value: groupByPath.required(),
       }),
     )
     .min(1)
     .unique("name")
     .required(),
   // Shown beside the key wherever one issue is named, such as a business name.
-  issueName: Joi.string(),
+  issueName: fieldValue,
   summary: table.required(),
   issue: table.required(),
 });

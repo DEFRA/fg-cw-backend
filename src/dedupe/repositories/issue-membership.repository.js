@@ -3,7 +3,7 @@ import { IssueKey } from "../models/issue-key.js";
 import { IssueMembership } from "../models/issue-membership.js";
 
 // Reads Clean the list membership straight from the cases collection: only
-// the fields a definition needs are projected, never a whole payload.
+// the payload fields a definition reads are projected, never a whole payload.
 
 const scope = (caseType, definition) => ({
   workflowCode: caseType,
@@ -11,10 +11,28 @@ const scope = (caseType, definition) => ({
   currentStage: definition.scope.stage,
 });
 
-const sourceFields = (definition) =>
-  Object.fromEntries(
-    definition.sources.map(({ slot, path }) => [slot, "$" + path]),
-  );
+// A path inside another one adds nothing, and Mongo refuses overlapping paths.
+const payloadPaths = (definition) =>
+  [...definition.payloadPaths]
+    .sort((left, right) => left.length - right.length)
+    .filter((path, index, sorted) =>
+      sorted.slice(0, index).every((other) => !path.startsWith(`${other}.`)),
+    );
+
+const payloadExpression = (definition) => {
+  const tree = {};
+  for (const path of payloadPaths(definition)) {
+    const parts = path.split(".").slice(1);
+    const leaf = parts.pop();
+    let node = tree;
+    for (const part of parts) {
+      node[part] = node[part] ?? {};
+      node = node[part];
+    }
+    node[leaf] = `$${path}`;
+  }
+  return Object.keys(tree).length ? tree : { $literal: {} };
+};
 
 const memberProjection = (definition) => ({
   _id: 0,
@@ -22,9 +40,7 @@ const memberProjection = (definition) => ({
   caseRef: 1,
   createdAt: 1,
   statusCode: "$currentStatus",
-  source: definition.sources.length
-    ? sourceFields(definition)
-    : { $literal: {} },
+  ...Object.fromEntries(payloadPaths(definition).map((path) => [path, 1])),
 });
 
 const memberFields = (definition) => ({
@@ -32,7 +48,7 @@ const memberFields = (definition) => ({
   caseRef: "$caseRef",
   createdAt: "$createdAt",
   statusCode: "$currentStatus",
-  source: sourceFields(definition),
+  payload: payloadExpression(definition),
 });
 
 // A missing, blank or structured key value means the case cannot be grouped.

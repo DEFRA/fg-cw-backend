@@ -1,18 +1,39 @@
-import {
-  casePath,
-  cleanTheListConfigurationSchema,
-} from "../schemas/clean-the-list-page.schema.js";
+import { formatFunctions, parseFormatString } from "../../common/format.js";
+import { cleanTheListConfigurationSchema } from "../schemas/clean-the-list-page.schema.js";
 import { InvalidDefinitionError } from "./dedupe-errors.js";
 
 // The grant's Clean the list configuration, checked once and compiled into
-// plain metadata. Nothing executable is produced: a column is a fixed set of
-// value sources (a path, a collection function or a literal) and templates
-// that may only refer to the column's own values.
+// plain metadata. Nothing executable is produced.
+//
+// Both tables have the same shape and rules:
+// - `fields` builds one row. `@.` is the row's subject: the issue on the
+//   summary, one application on the issue page. A field is a path, a
+//   `function:` over one of the subject's collections, or a literal.
+// - `head` and `rows` are the platform table component. Cells read the built
+//   row with `@.field` (and `@.href`) and are resolved by the platform.
+// - `sort` names fields and compares their raw values.
 
 const functions = { count: 1, sum: 2, first: 2 };
-const collections = new Set(["cases", "openCases", "closedCases"]);
-const issueFields = new Set(["status", "assignee.name"]);
-const reference = /@\.([a-zA-Z]\w*)/g;
+const segment = /^[a-zA-Z]\w*$/;
+const unsafe = new Set(["__proto__", "constructor", "prototype"]);
+const reference = /^@\.([a-zA-Z]\w*)(\.[a-zA-Z]\w*)*$/;
+const allowedComponents = new Set([
+  "text",
+  "hint",
+  "url",
+  "status",
+  "container",
+  "key-value-list",
+]);
+// Platform features that read beyond the built row are not available here.
+const forbiddenProps = [
+  "rowsRef",
+  "itemsRef",
+  "contentRef",
+  "templateRef",
+  "condition",
+  "urlTemplate",
+];
 
 const invalid = (location, message) => {
   throw new InvalidDefinitionError(
@@ -20,171 +41,204 @@ const invalid = (location, message) => {
   );
 };
 
-class SourcePaths {
-  #slots = new Map();
+// `@.a.b` -> `a.b`, refusing anything that is not a plain property path.
+const splitPath = (value, location) => {
+  const parts = value.slice(2).split(".");
+  if (!parts.every((part) => segment.test(part) && !unsafe.has(part))) {
+    invalid(location, `invalid path ${value}`);
+  }
+  return parts.join(".");
+};
 
-  slotFor(path) {
-    if (!this.#slots.has(path)) {
-      this.#slots.set(path, `s${this.#slots.size}`);
-    }
-    return this.#slots.get(path);
+// What a row's subject offers. Any payload path may be read from a case; the
+// issue page's case also sees its issue under `issue.`.
+const statusPaths = ["status", "status.code", "status.text", "status.colour"];
+const casePaths = new Set(["caseRef", "createdAt", ...statusPaths]);
+const issueCollections = ["cases", "openCases", "closedCases"];
+
+const issuePaths = (keys) =>
+  new Set([
+    ...[...keys].map((key) => `key.${key}`),
+    ...statusPaths,
+    "assignee.name",
+  ]);
+
+const isCaseField = (path) =>
+  casePaths.has(path) || /^payload\.[\w.]+$/.test(path);
+
+const issueSubject = (keys) => {
+  const paths = issuePaths(keys);
+  return {
+    isField: (path) => paths.has(path),
+    collections: new Set(issueCollections),
+  };
+};
+
+const caseSubject = (keys) => {
+  const paths = issuePaths(keys);
+  return {
+    isField: (path) =>
+      isCaseField(path) ||
+      (path.startsWith("issue.") && paths.has(path.slice("issue.".length))),
+    collections: new Set(issueCollections.map((name) => `issue.${name}`)),
+  };
+};
+
+class PayloadPaths {
+  #paths = new Set();
+
+  add(path) {
+    if (path.startsWith("payload.")) this.#paths.add(path);
   }
 
-  get entries() {
-    return [...this.#slots].map(([path, slot]) => ({ path, slot }));
+  get all() {
+    return [...this.#paths];
   }
 }
 
-const caseField = (value, sources) => {
-  const field = value.slice("$case.".length);
-  return field.startsWith("payload.")
-    ? { kind: "case", slot: sources.slotFor(field) }
-    : { kind: "case", field };
-};
-
-const compileCall = (value, sources, location) => {
+const parseCall = (value, location) => {
   const match =
-    /^function:(\w+)\(\s*@\.(\w+)\s*(?:,\s*'(\$case\.payload(?:\.[a-zA-Z]\w*)+)'\s*)?\)$/.exec(
+    /^function:(\w+)\(\s*(@\.[\w.]+)\s*(?:,\s*'(@\.[\w.]+)'\s*)?\)$/.exec(
       value,
     );
   if (!match || !Object.hasOwn(functions, match[1])) {
     invalid(location, "unknown or malformed function");
   }
-  const [, name, collection, path] = match;
-  if (!collections.has(collection)) {
-    invalid(location, `unknown collection @.${collection}`);
-  }
-  if ((path ? 2 : 1) !== functions[name]) {
+  const [, name, collection, member] = match;
+  if ((member ? 2 : 1) !== functions[name]) {
     invalid(location, `${name} takes ${functions[name]} argument(s)`);
   }
-  return {
-    kind: "call",
-    name,
-    collection,
-    ...(path && { slot: sources.slotFor(path.slice("$case.".length)) }),
-  };
+  return { name, collection, member };
 };
 
-const compileIssueField = (value, keys, location) => {
-  const field = value.slice("$issue.".length);
-  if (field.startsWith("key.") && keys.has(field.slice(4))) {
-    return { kind: "issue", path: field };
+// function:name(@.collection[, '@.member.path']), where the member path
+// reads each application in the collection.
+const compileCall = (value, subject, payload, location) => {
+  const { name, collection, member } = parseCall(value, location);
+  const collectionPath = splitPath(collection, location);
+  if (!subject.collections.has(collectionPath)) {
+    invalid(location, `unknown collection ${collection}`);
   }
-  if (!issueFields.has(field)) invalid(location, `unknown value ${value}`);
-  return { kind: "issue", path: field };
+  if (!member) return { kind: "call", name, collection: collectionPath };
+  const memberPath = splitPath(member, location);
+  if (!isCaseField(memberPath)) {
+    invalid(location, `unknown application value ${member}`);
+  }
+  payload.add(memberPath);
+  return { kind: "call", name, collection: collectionPath, member: memberPath };
 };
 
-// Summary rows are about an issue; issue rows are about one of its cases.
-const compileSource = (value, context, location) => {
+const compileSource = (value, subject, payload, location) => {
   if (typeof value !== "string") return { kind: "literal", value };
-  if (value.startsWith("$issue.")) {
-    return compileIssueField(value, context.keys, location);
-  }
-  if (value.startsWith("$case.")) {
-    if (context.row !== "case") {
-      invalid(location, "case values are only available on the issue page");
-    }
-    const checked = casePath.validate(value);
-    if (checked.error) invalid(location, `invalid case path ${value}`);
-    return caseField(value, context.sources);
-  }
   if (value.startsWith("function:")) {
-    if (context.row !== "issue") {
-      invalid(location, "functions are only available on the summary");
-    }
-    return compileCall(value, context.sources, location);
+    return compileCall(value, subject, payload, location);
   }
+  if (value.startsWith("@.")) {
+    const path = splitPath(value, location);
+    if (!subject.isField(path)) invalid(location, `unknown value ${value}`);
+    payload.add(path);
+    return { kind: "path", path };
+  }
+  if (/\$\.|jsonata:/.test(value)) invalid(location, "unsupported expression");
   return { kind: "literal", value };
 };
 
-const compileData = (data, context, location) =>
-  Object.fromEntries(
-    Object.entries(data).map(([field, value]) => {
-      const where = `${location}.data.${field}`;
-      return typeof value === "object"
-        ? [
-            field,
-            {
-              source: compileSource(value.value, context, where),
-              format: value.format,
-            },
-          ]
-        : [field, { source: compileSource(value, context, where) }];
-    }),
-  );
-
-const compileTemplate = (value, fields, location) => {
-  const parts = [];
-  let offset = 0;
-  for (const match of value.matchAll(reference)) {
-    if (!fields.has(match[1])) {
-      invalid(location, `unknown reference @.${match[1]}`);
-    }
-    parts.push({ kind: "literal", value: value.slice(offset, match.index) });
-    parts.push({ kind: "ref", field: match[1] });
-    offset = match.index + match[0].length;
+const assertFormat = (format, location) => {
+  let name;
+  try {
+    ({ name } = parseFormatString(format));
+  } catch {
+    invalid(location, `invalid format ${format}`);
   }
-  parts.push({ kind: "literal", value: value.slice(offset) });
-  if (/[@$]\w*\.|function:|jsonata:/.test(value.replace(reference, ""))) {
-    invalid(location, "unsupported expression");
+  if (!Object.hasOwn(formatFunctions, name)) {
+    invalid(location, `unknown format ${format}`);
   }
-  return parts.filter((part) => part.kind === "ref" || part.value !== "");
 };
 
-const compileComponent = (component, fields, location) =>
-  Object.fromEntries(
-    Object.entries(component).map(([prop, value]) => {
-      const where = `${location}.${prop}`;
-      if (prop === "component" || prop === "classes" || prop === "colour") {
-        return [prop, value];
-      }
-      if (prop === "rows") {
-        return [
-          prop,
-          value.map((row, index) => ({
-            label: compileTemplate(row.label, fields, `${where}[${index}]`),
-            text: compileTemplate(row.text, fields, `${where}[${index}]`),
-          })),
-        ];
-      }
-      return [prop, compileTemplate(value, fields, where)];
-    }),
-  );
-
-const compileTable = (table, context, location) => {
-  const columns = table.columns.map((column, index) => {
-    const where = `${location}.columns[${index}]`;
-    const fields = new Set(["href", ...Object.keys(column.data)]);
+const compileField = (value, subject, payload, location) => {
+  if (value !== null && typeof value === "object") {
+    assertFormat(value.format, `${location}.format`);
     return {
-      id: column.id,
-      heading: column.heading,
-      data: compileData(column.data, context, where),
-      components: column.components.map((component, n) =>
-        compileComponent(component, fields, `${where}.components[${n}]`),
-      ),
+      source: compileSource(value.value, subject, payload, location),
+      format: value.format,
+    };
+  }
+  return { source: compileSource(value, subject, payload, location) };
+};
+
+// The platform resolves a reference only when it is the whole text or a
+// whole space-separated word, so `@.score%` would quietly show nothing.
+const checkText = (text, fields, location) => {
+  if (/\$\.|jsonata:|function:/.test(text)) {
+    invalid(location, "cells can only read the row's fields");
+  }
+  for (const word of text.split(" ")) {
+    if (!word.includes("@.")) continue;
+    const match = reference.exec(word);
+    if (!match) {
+      invalid(location, `${word}: put spaces around a reference`);
+    }
+    if (!fields.has(match[1])) invalid(location, `unknown field ${word}`);
+  }
+};
+
+const checkComponent = (node, location) => {
+  if (node.component && !allowedComponents.has(node.component)) {
+    invalid(location, `unknown component ${node.component}`);
+  }
+  const forbidden = forbiddenProps.find((prop) => prop in node);
+  if (forbidden) invalid(location, `${forbidden} is not available here`);
+  if (node.format !== undefined) {
+    assertFormat(node.format, `${location}.format`);
+  }
+};
+
+const checkCell = (node, fields, location) => {
+  if (typeof node === "string") return checkText(node, fields, location);
+  if (Array.isArray(node)) {
+    return node.forEach((item, index) =>
+      checkCell(item, fields, `${location}[${index}]`),
+    );
+  }
+  if (node === null || typeof node !== "object") return undefined;
+  checkComponent(node, location);
+  for (const [prop, value] of Object.entries(node)) {
+    if (prop !== "format") checkCell(value, fields, `${location}.${prop}`);
+  }
+  return undefined;
+};
+
+const compileTable = (table, subject, payload, location) => {
+  const fields = Object.fromEntries(
+    Object.entries(table.fields).map(([name, value]) => [
+      name,
+      compileField(value, subject, payload, `${location}.fields.${name}`),
+    ]),
+  );
+  const names = new Set(["href", ...Object.keys(fields)]);
+  if (table.head.length !== table.rows.length) {
+    invalid(location, "head and rows need one entry per column");
+  }
+  checkCell(table.head, names, `${location}.head`);
+  checkCell(table.rows, names, `${location}.rows`);
+  const sort = table.sort.map((entry, index) => {
+    if (!Object.hasOwn(fields, entry.field)) {
+      invalid(`${location}.sort[${index}]`, `unknown field ${entry.field}`);
+    }
+    return {
+      field: entry.field,
+      direction: entry.order === "ascending" ? 1 : -1,
     };
   });
-  const sortable = new Set(
-    columns.flatMap((column) =>
-      Object.keys(column.data).map((field) => `@.${column.id}.${field}`),
-    ),
-  );
-  const sort = table.sort.map((entry, index) => {
-    if (!sortable.has(entry.value)) {
-      invalid(`${location}.sort[${index}]`, `unknown value ${entry.value}`);
-    }
-    const [column, field] = entry.value.slice(2).split(".");
-    return { column, field, direction: entry.order === "ascending" ? 1 : -1 };
-  });
-  return { columns, sort };
+  return { fields, head: table.head, rows: table.rows, sort };
 };
 
 export class CleanTheListDefinition {
-  constructor({ scope, keys, issueName, sources, summary, issue }) {
+  constructor({ scope, keys, issueName, payloadPaths, summary, issue }) {
     this.scope = scope;
     this.keys = keys;
     this.issueName = issueName;
-    this.sources = sources;
+    this.payloadPaths = payloadPaths;
     this.summary = summary;
     this.issue = issue;
   }
@@ -197,24 +251,27 @@ export class CleanTheListDefinition {
     const keys = config.groupBy.map((entry) => ({
       name: entry.name,
       label: entry.label,
-      path: entry.value.slice("$case.".length),
+      path: entry.value.slice(2),
     }));
-    const sources = new SourcePaths();
-    const shared = {
-      keys: new Set(keys.map((key) => key.name)),
-      sources,
-    };
+    const keyNames = new Set(keys.map((key) => key.name));
+    const payload = new PayloadPaths();
+    const issueRows = issueSubject(keyNames);
 
-    const issueRow = { ...shared, row: "issue" };
     return new CleanTheListDefinition({
       scope: config.scope,
       keys,
-      issueName: config.issueName
-        ? compileSource(config.issueName, issueRow, "issueName")
-        : null,
-      summary: compileTable(config.summary, issueRow, "summary"),
-      issue: compileTable(config.issue, { ...shared, row: "case" }, "issue"),
-      sources: sources.entries,
+      issueName:
+        config.issueName === undefined
+          ? null
+          : compileField(config.issueName, issueRows, payload, "issueName"),
+      summary: compileTable(config.summary, issueRows, payload, "summary"),
+      issue: compileTable(
+        config.issue,
+        caseSubject(keyNames),
+        payload,
+        "issue",
+      ),
+      payloadPaths: payload.all,
     });
   }
 

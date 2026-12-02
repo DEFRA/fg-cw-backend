@@ -16,24 +16,26 @@
         {
           "name": "sbi",
           "label": "SBI",
-          "value": "$case.payload.identifiers.sbi"
+          "value": "@.payload.identifiers.sbi"
         }
       ],
-      "issueName": "function:first(@.cases, '$case.payload.answers.applicant.business.name')",
+      "issueName": "function:first(@.cases, '@.payload.answers.applicant.business.name')",
       "summary": {
-        "columns": [
+        "fields": {
+          "sbi": "@.key.sbi",
+          "applications": "function:count(@.cases)",
+          "openValue": {
+            "value": "function:sum(@.openCases, '@.payload.answers.totalGrantValue')",
+            "format": "pounds"
+          },
+          "assignee": "@.assignee.name",
+          "status": "@.status"
+        },
+        "head": [{ "text": "Issue" }, { "text": "Who" }, { "text": "Status" }],
+        "rows": [
           {
-            "id": "issue",
-            "heading": "Issue",
-            "data": {
-              "sbi": "$issue.key.sbi",
-              "applications": "function:count(@.cases)",
-              "openValue": {
-                "value": "function:sum(@.openCases, '$case.payload.answers.totalGrantValue')",
-                "format": "currency"
-              }
-            },
-            "components": [
+            "component": "container",
+            "items": [
               { "component": "url", "text": "SBI @.sbi", "href": "@.href" },
               {
                 "component": "hint",
@@ -41,104 +43,72 @@
               }
             ]
           },
+          { "component": "text", "text": "@.assignee" },
           {
-            "id": "who",
-            "heading": "Who",
-            "data": { "name": "$issue.assignee.name" },
-            "components": [{ "component": "text", "text": "@.name" }]
-          },
-          {
-            "id": "status",
-            "heading": "Status",
-            "data": { "status": "$issue.status" },
-            "components": [{ "component": "issue-status", "text": "@.status" }]
+            "component": "status",
+            "text": "@.status.text",
+            "colour": "@.status.colour"
           }
         ],
-        "sort": [{ "value": "@.issue.sbi", "order": "ascending" }]
+        "sort": [{ "field": "sbi", "order": "ascending" }]
       },
       "issue": {
-        "columns": [
+        "fields": {
+          "caseRef": "@.caseRef",
+          "easting": "@.payload.answers.project.location.easting",
+          "northing": "@.payload.answers.project.location.northing",
+          "score": "@.payload.answers.score",
+          "value": "@.payload.answers.totalGrantValue",
+          "reservoir": "@.payload.answers.project.items.reservoir",
+          "tank": "@.payload.answers.project.items.storageTank",
+          "pipework": "@.payload.answers.project.items.pipework",
+          "source": "@.payload.answers.project.items.waterSource",
+          "submitted": "@.createdAt",
+          "status": "@.status"
+        },
+        "head": [
+          { "text": "Case ID" },
+          { "text": "Location" },
+          { "text": "Score (%)" },
+          { "text": "Grant value" },
+          { "text": "Items" },
+          { "text": "Date" },
+          { "text": "Status" }
+        ],
+        "rows": [
+          { "component": "url", "text": "@.caseRef", "href": "@.href" },
           {
-            "id": "case",
-            "heading": "Case ID",
-            "data": { "caseRef": "$case.caseRef" },
-            "components": [
-              { "component": "url", "text": "@.caseRef", "href": "@.href" }
-            ]
+            "component": "key-value-list",
+            "rows": [
+              { "label": "E", "text": "@.easting" },
+              { "label": "N", "text": "@.northing" }
+            ],
+            "emptyText": "-"
+          },
+          { "component": "text", "text": "@.score", "format": "percentage" },
+          { "component": "text", "text": "@.value", "format": "pounds" },
+          {
+            "component": "key-value-list",
+            "rows": [
+              { "label": "Reservoir", "text": "@.reservoir" },
+              { "label": "Storage tank", "text": "@.tank" },
+              { "label": "Pipework", "text": "@.pipework" },
+              { "label": "Water source", "text": "@.source" }
+            ],
+            "emptyText": "-"
           },
           {
-            "id": "location",
-            "heading": "Location",
-            "data": {
-              "easting": "$case.payload.answers.project.location.easting",
-              "northing": "$case.payload.answers.project.location.northing"
-            },
-            "components": [
-              {
-                "component": "key-value-list",
-                "rows": [
-                  { "label": "E", "text": "@.easting" },
-                  { "label": "N", "text": "@.northing" }
-                ],
-                "emptyText": "-"
-              }
-            ]
+            "component": "text",
+            "text": "@.submitted",
+            "format": "formatDate"
           },
           {
-            "id": "score",
-            "heading": "Score (%)",
-            "data": { "score": "$case.payload.answers.score" },
-            "components": [{ "component": "text", "text": "@.score%" }]
-          },
-          {
-            "id": "value",
-            "heading": "Grant value",
-            "data": {
-              "value": {
-                "value": "$case.payload.answers.totalGrantValue",
-                "format": "currency"
-              }
-            },
-            "components": [{ "component": "text", "text": "@.value" }]
-          },
-          {
-            "id": "items",
-            "heading": "Items",
-            "data": {
-              "reservoir": "$case.payload.answers.project.items.reservoir",
-              "tank": "$case.payload.answers.project.items.storageTank",
-              "pipework": "$case.payload.answers.project.items.pipework",
-              "source": "$case.payload.answers.project.items.waterSource"
-            },
-            "components": [
-              {
-                "component": "key-value-list",
-                "rows": [
-                  { "label": "Reservoir", "text": "@.reservoir" },
-                  { "label": "Storage tank", "text": "@.tank" },
-                  { "label": "Pipework", "text": "@.pipework" },
-                  { "label": "Water source", "text": "@.source" }
-                ],
-                "emptyText": "-"
-              }
-            ]
-          },
-          {
-            "id": "date",
-            "heading": "Date",
-            "data": {
-              "submitted": { "value": "$case.createdAt", "format": "date" }
-            },
-            "components": [{ "component": "text", "text": "@.submitted" }]
-          },
-          {
-            "id": "status",
-            "heading": "Status",
-            "data": { "status": "$case.status" },
-            "components": [{ "component": "case-status", "text": "@.status" }]
+            "component": "status",
+            "text": "@.status.text",
+            "colour": "@.status.colour"
           }
         ],
-        "sort": [{ "value": "@.date.submitted", "order": "ascending" }]
+        "sort": [{ "field": "submitted", "order": "ascending" }]
       }
     }
   }

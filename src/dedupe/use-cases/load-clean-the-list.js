@@ -8,6 +8,7 @@ import { IdpRoles } from "../../users/models/idp-roles.js";
 import { CleanTheListDefinition } from "../models/clean-the-list-definition.js";
 import { IssueRuleError } from "../models/dedupe-errors.js";
 import { IssueKey } from "../models/issue-key.js";
+import { caseStatusView } from "./dedupe-presentation.js";
 
 const readRoles = [IdpRoles.Read, IdpRoles.ReadWrite];
 
@@ -52,13 +53,15 @@ export class CleanTheListPage {
     return IssueKey.fromToken(this.caseType, token, this.definition.keyNames);
   }
 
-  // The case's own status, as its workflow names it, for the issue table.
+  // The case's own status, as its workflow names it, for the configured fields.
   caseStatus(statusCode) {
     const stage = this.workflow.phases
       .find((phase) => phase.code === this.definition.scope.phase)
       ?.stages.find((item) => item.code === this.definition.scope.stage);
-    const status = stage?.statuses.find((item) => item.code === statusCode);
-    return { text: status?.name ?? statusCode, theme: status?.theme ?? "" };
+    return caseStatusView(
+      statusCode,
+      stage?.statuses.find((item) => item.code === statusCode),
+    );
   }
 }
 

@@ -32,13 +32,27 @@ describe("Clean the list against MongoDB", () => {
     expect(response.statusCode, response.payload).toBe(status);
     return response.result;
   };
-  const get = async (url, status) => (await call("GET", url, null, status)).data;
+  const get = async (url, status) =>
+    (await call("GET", url, null, status)).data;
   const summary = () => get(page);
-  const textOf = (cell) => cell.map((component) => component.text).join(" ");
+  // Both pages return one platform table; the summary adds a checkbox column
+  // first for users who can make changes.
+  const summaryRows = async () => {
+    const { table } = await summary();
+    const selectable = table.head[0].text === "Reassign";
+    return table.rows.map((cells) => ({
+      select: selectable ? cells[0] : undefined,
+      cells: selectable ? cells.slice(1) : cells,
+    }));
+  };
+  const textOf = (cell) =>
+    cell.component === "container"
+      ? cell.items.map((item) => item.text).join(" ")
+      : cell.text;
   const rowFor = async (sbi) =>
-    (await summary()).rows.find((row) => textOf(row.cells[0]).includes(sbi));
+    (await summaryRows()).find((row) => textOf(row.cells[0]).includes(sbi));
   const issuePath = async (sbi) => {
-    const href = (await rowFor(sbi)).cells[0][0].href;
+    const href = (await rowFor(sbi)).cells[0].items[0].href;
     return `${page}/issues/${href.split("/issues/")[1]}`;
   };
   const act = async (sbi, action, payload = {}, status = 200) => {
@@ -95,21 +109,35 @@ describe("Clean the list against MongoDB", () => {
 
   it("lists one issue per SBI with more than one application", async () => {
     const view = await summary();
+    const rows = await summaryRows();
 
     expect(view.progress).toBe("0 of 3 issues completed.");
-    expect(view.head.map(({ text }) => text)).toEqual(["Issue", "Who", "Status"]);
-    expect(view.rows.map((row) => textOf(row.cells[0]))).toEqual([
+    expect(view.table.head.map(({ text }) => text)).toEqual([
+      "Reassign",
+      "Issue",
+      "Who",
+      "Status",
+    ]);
+    expect(rows.map((row) => textOf(row.cells[0]))).toEqual([
       "SBI 244666513 3 applications, £245,000",
       "SBI 613048257 2 applications, £320,000",
       "SBI 824231248 2 applications, £122,000",
     ]);
-    expect(view.rows[0].cells[1]).toEqual([
-      { component: "text", text: "Not assigned" },
-    ]);
-    expect(view.rows[0].cells[2]).toEqual([
-      { component: "status", text: "Not started", colour: "blue" },
-    ]);
-    expect(view.rows[0].select.label).toBe("Select SBI 244666513");
+    expect(rows[0].cells[1]).toEqual({
+      component: "text",
+      text: "Not assigned",
+    });
+    expect(rows[0].cells[2]).toEqual({
+      component: "status",
+      text: "Not started",
+      colour: "blue",
+    });
+    expect(rows[0].select).toMatchObject({
+      component: "checkbox",
+      name: "issue",
+      form: "assign-issues",
+      label: "Select SBI 244666513",
+    });
     expect(await db.collection("dedupe_issues").countDocuments()).toBe(0);
   });
 
@@ -119,7 +147,7 @@ describe("Clean the list against MongoDB", () => {
     expect(issue.heading).toBe("SBI 244666513");
     expect(issue.name).toBe("Elmwood Land Co");
     expect(issue.status.text).toBe("Not started");
-    expect(issue.head.map(({ text }) => text)).toEqual([
+    expect(issue.table.head.map(({ text }) => text)).toEqual([
       "Case ID",
       "Location",
       "Score (%)",
@@ -128,15 +156,16 @@ describe("Clean the list against MongoDB", () => {
       "Date",
       "Status",
     ]);
-    expect(issue.rows.map((cells) => cells[0][0].text)).toEqual([
+    expect(issue.table.rows.map((cells) => cells[0].text)).toEqual([
       "WM-300241",
       "WM-300242",
       "WM-300243",
     ]);
-    const [first] = issue.rows;
-    expect(first[0][0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
-    expect(first[3][0].text).toBe("£150,000");
-    expect(first[4][0]).toEqual({
+    const [first] = issue.table.rows;
+    expect(first[0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
+    expect(first[2].text).toBe("82%");
+    expect(first[3].text).toBe("£150,000");
+    expect(first[4]).toEqual({
       component: "key-value-list",
       rows: [
         { label: "Reservoir", text: "Lined reservoir, 12,000 cubic metres" },
@@ -144,11 +173,11 @@ describe("Clean the list against MongoDB", () => {
       ],
       emptyText: "-",
     });
-    expect(first[5][0].text).toBe("2 Nov 2026");
-    expect(issue.rows[2][6][0]).toEqual({
+    expect(first[5].text).toBe("2 Nov 2026");
+    expect(issue.table.rows[2][6]).toEqual({
       component: "status",
       text: "Rejected",
-      theme: "ERROR",
+      colour: "red",
     });
     expect(issue.actions).toEqual([
       { form: expect.stringMatching(/\/start$/), text: "Set to In progress" },
@@ -182,7 +211,9 @@ describe("Clean the list against MongoDB", () => {
     }
 
     const completed = await act("244666513", "complete");
-    expect(completed.redirect).toBe(`/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`);
+    expect(completed.redirect).toBe(
+      `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
+    );
     expect((await summary()).progress).toBe("1 of 3 issues completed.");
     expect(
       (await get(`/types/${CASE_TYPE}/navigation`)).items[1].badge.text,
@@ -236,8 +267,8 @@ describe("Clean the list against MongoDB", () => {
 
     expect(issue.status.text).toBe("In progress");
     expect(issue.notice).toMatch(/new application/);
-    expect(issue.rows).toHaveLength(3);
-    expect(issue.rows[2][4][0].rows).toEqual([]);
+    expect(issue.table.rows).toHaveLength(3);
+    expect(issue.table.rows[2][4].rows).toEqual([]);
     expect((await summary()).progress).toBe("0 of 3 issues completed.");
   });
 
@@ -256,7 +287,7 @@ describe("Clean the list against MongoDB", () => {
 
   it("reassigns several issues at once", async () => {
     const [alex] = seed.colleagues;
-    const tokens = (await summary()).rows
+    const tokens = (await summaryRows())
       .slice(0, 2)
       .map((row) => row.select.value);
 
@@ -286,7 +317,7 @@ describe("Clean the list against MongoDB", () => {
       issues: tokens,
       assigneeId: alex.id,
     });
-    const who = (await summary()).rows.map((row) => row.cells[1][0].text);
+    const who = (await summaryRows()).map((row) => row.cells[1].text);
     expect(who).toEqual(["Alex Morgan", "Alex Morgan", "Not assigned"]);
     expect((await get(`${page}/assignments?issue=${tokens[0]}`)).title).toBe(
       "Reassign issue",
@@ -305,7 +336,7 @@ describe("Clean the list against MongoDB", () => {
     const path = await issuePath("244666513");
 
     expect((await get(path)).actions).toEqual([]);
-    expect((await summary()).rows[0].select).toBeUndefined();
+    expect((await summaryRows())[0].select).toBeUndefined();
     await call("POST", `${path}/start`, { version: 0 }, 403);
   });
 
@@ -347,7 +378,7 @@ describe("Clean the list against MongoDB", () => {
       },
     );
 
-    const sbis = (await summary()).rows.map((row) => textOf(row.cells[0]));
+    const sbis = (await summaryRows()).map((row) => textOf(row.cells[0]));
 
     expect(sbis.some((text) => text.includes("613048257"))).toBe(false);
   });

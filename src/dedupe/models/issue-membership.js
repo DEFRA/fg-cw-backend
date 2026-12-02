@@ -3,7 +3,7 @@
 // withdrawal is reflected straight away.
 //
 // Each member is a narrow projection of a case: id, caseRef, createdAt,
-// statusCode and the configured source values (`source`).
+// statusCode and the payload fields the configuration reads (`payload`).
 export class IssueMembership {
   constructor(key, members, definition) {
     this.key = key;

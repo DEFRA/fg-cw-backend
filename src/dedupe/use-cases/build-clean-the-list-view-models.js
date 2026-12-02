@@ -1,13 +1,14 @@
 import { IssueAction } from "../models/issue.js";
 import {
-  buildConfiguredRow,
-  evaluateSource,
-  sortConfiguredRows,
-  tableHead,
+  buildFieldRow,
+  evaluateField,
+  resolveTable,
+  sortRows,
 } from "./build-configured-table.js";
 import {
   hrefs,
   issueStatusComponent,
+  issueStatusView,
   issueTitle,
 } from "./dedupe-presentation.js";
 import { isOpen } from "./load-issues.js";
@@ -15,25 +16,45 @@ import { isOpen } from "./load-issues.js";
 // BFF view models for Clean the list. Everything the frontend shows is
 // decided here: copy, links, which actions are offered and table cells.
 
-const collectionsOf = (membership) => ({
-  cases: membership.cases,
-  openCases: membership.openCases,
-  closedCases: membership.closedCases,
-});
+const assigneeName = (issue) => issue.assignee?.name ?? "Not assigned";
 
-const issueName = (page, membership) =>
+// What the configured fields read. The summary's subject is the issue; the
+// issue page's subject is one application, which can also see its issue.
+const subjectsFor = (page, membership, issue) => {
+  const subject = {
+    key: membership.key.values,
+    status: issueStatusView(issue.statusFor(membership)),
+    assignee: { name: assigneeName(issue) },
+  };
+  const toCase = (member) => ({
+    id: member.id,
+    caseRef: member.caseRef,
+    createdAt: member.createdAt,
+    status: page.caseStatus(member.statusCode),
+    payload: member.payload ?? {},
+    issue: subject,
+  });
+  subject.cases = membership.cases.map(toCase);
+  subject.openCases = membership.openCases.map(toCase);
+  subject.closedCases = membership.closedCases.map(toCase);
+  return subject;
+};
+
+const issueName = (page, membership, issue) =>
   page.definition.issueName
-    ? evaluateSource(page.definition.issueName, {
-        collections: collectionsOf(membership),
-      })
+    ? evaluateField(
+        page.definition.issueName,
+        subjectsFor(page, membership, issue),
+      )
     : null;
 
-const issueLabel = (page, membership) =>
-  [issueTitle(page.definition, membership.key), issueName(page, membership)]
+const issueLabel = (page, membership, issue) =>
+  [
+    issueTitle(page.definition, membership.key),
+    issueName(page, membership, issue),
+  ]
     .filter(Boolean)
     .join(": ");
-
-const assigneeName = (issue) => issue.assignee?.name ?? "Not assigned";
 
 const backToList = (page) => ({
   href: hrefs.page(page),
@@ -48,36 +69,43 @@ const errorList = (error) =>
 const keyLabels = (page) =>
   page.definition.keys.map(({ label }) => `${label}s`).join(" and ");
 
-export const buildSummaryViewModel = ({
+// Bulk reassign is a column the BFF adds for users who can make changes.
+const withSelectColumn = (table, rows, page) => ({
+  ...table,
+  head: [{ text: "Reassign" }, ...table.head],
+  rows: table.rows.map((cells, index) => [
+    {
+      component: "checkbox",
+      id: `issue-${index + 1}`,
+      name: "issue",
+      form: "assign-issues",
+      value: rows[index].key.token,
+      label: `Select ${issueTitle(page.definition, rows[index].key)}`,
+    },
+    ...cells,
+  ]),
+});
+
+export const buildSummaryViewModel = async ({
   page,
   entries,
   navigation,
   canWork,
 }) => {
-  const table = page.definition.summary;
-  const rows = entries.map(({ membership, issue }) => {
-    const href = hrefs.issue(page, membership.key);
-    const row = buildConfiguredRow(
-      table,
-      {
-        issue: {
-          key: membership.key.values,
-          status: issue.statusFor(membership),
-          assignee: { name: assigneeName(issue) },
-        },
-        collections: collectionsOf(membership),
-      },
-      { href },
-    );
-    return {
-      ...row,
+  const definition = page.definition.summary;
+  const rows = sortRows(
+    entries.map(({ membership, issue }) => ({
+      ...buildFieldRow(
+        definition,
+        subjectsFor(page, membership, issue),
+        hrefs.issue(page, membership.key),
+      ),
       key: membership.key,
-      select: {
-        value: membership.key.token,
-        label: `Select ${issueTitle(page.definition, membership.key)}`,
-      },
-    };
-  });
+    })),
+    definition,
+    (row) => row.key.hash,
+  );
+  const table = await resolveTable(definition, rows, { caption: page.title });
   const done = entries.filter((entry) => !isOpen(entry)).length;
 
   return {
@@ -87,16 +115,9 @@ export const buildSummaryViewModel = ({
     intro: `Where ${keyLabels(page)} have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it completed.`,
     progress: `${done} of ${entries.length} issues completed.`,
     assign: canWork
-      ? {
-          action: hrefs.assign(page),
-          buttonText: "Reassign issues",
-          heading: "Reassign",
-        }
+      ? { action: hrefs.assign(page), buttonText: "Reassign issues" }
       : null,
-    head: tableHead(table),
-    rows: sortConfiguredRows(rows, table, (row) => row.key.hash).map(
-      ({ select, cells }) => ({ ...(canWork && { select }), cells }),
-    ),
+    table: canWork ? withSelectColumn(table, rows, page) : table,
     emptyText: "There are no issues to check.",
   };
 };
@@ -133,44 +154,42 @@ const issueActions = (page, membership, issue, canWork) => {
   });
 };
 
-export const buildIssueViewModel = ({
+export const buildIssueViewModel = async ({
   page,
   membership,
   issue,
   navigation,
   canWork,
 }) => {
-  const table = page.definition.issue;
-  const rows = membership.cases.map((kase) => ({
-    caseRef: kase.caseRef,
-    ...buildConfiguredRow(
-      table,
-      { case: kase },
-      {
-        href: hrefs.case(kase.id),
-        caseStatus: (code) => page.caseStatus(code),
-      },
-    ),
-  }));
+  const definition = page.definition.issue;
+  const subject = subjectsFor(page, membership, issue);
+  const rows = sortRows(
+    subject.cases.map((kase) => ({
+      ...buildFieldRow(definition, kase, hrefs.case(kase.id)),
+      caseRef: kase.caseRef,
+    })),
+    definition,
+    (row) => row.caseRef,
+  );
+  const title = issueTitle(page.definition, membership.key);
   const status = issue.statusFor(membership);
 
   return {
     pageType: "issue",
-    title: issueTitle(page.definition, membership.key),
+    title,
     navigation,
     backLink: backToList(page),
-    heading: issueTitle(page.definition, membership.key),
+    heading: title,
     status: issueStatusComponent(status),
-    name: issueName(page, membership),
+    name: issueName(page, membership, issue),
     assignedTo: assigneeName(issue),
     notice:
       status === issue.status
         ? null
         : "A new application has been added since this issue was completed. Check it, then mark the issue completed again.",
-    head: tableHead(table),
-    rows: sortConfiguredRows(rows, table, (row) => row.caseRef).map(
-      ({ cells }) => cells,
-    ),
+    table: await resolveTable(definition, rows, {
+      caption: `Applications for ${title}`,
+    }),
     version: issue.version,
     actions: issueActions(page, membership, issue, canWork),
   };
@@ -192,7 +211,7 @@ export const buildContactViewModel = ({
     pageType: "issue-contact",
     title: "Contact customer",
     backLink: { href: issueHref, text: "Back" },
-    caption: issueLabel(page, membership),
+    caption: issueLabel(page, membership, issue),
     steps: [
       "Write to the customer using the CRM and ask them which applications they would like to take forward.",
       "When you have done this, enter the CRM ID here and add any comments needed.",
@@ -230,7 +249,7 @@ export const buildCompleteViewModel = ({ page, membership, issue, error }) => {
     pageType: "issue-complete",
     title: `Are you sure ${issueTitle(page.definition, membership.key)} is completed?`,
     backLink: { href: issueHref, text: "Back" },
-    name: issueName(page, membership),
+    name: issueName(page, membership, issue),
     body: "It will be set to Completed and become read only until you re-open it.",
     form: { action: `${issueHref}/complete`, version: issue.version },
     submitText: "Confirm",
@@ -269,7 +288,7 @@ export const buildAssignViewModel = ({
       { html: '<span class="govuk-visually-hidden">Actions</span>' },
     ],
     rows: entries.map(({ membership, issue }) => ({
-      issue: issueLabel(page, membership),
+      issue: issueLabel(page, membership, issue),
       assignee: assigneeName(issue),
       remove: {
         href: without(membership.key.token),
