@@ -852,6 +852,10 @@ the [.github/example.dependabot.yml](.github/dependabot.yml) to `.github/dependa
 
 Instructions for setting up SonarCloud can be found in [sonar-project.properties](./sonar-project.properties)
 
+## Contributing
+
+Before opening a PR, read [CONTRIBUTING.md](CONTRIBUTING.md) for the sensitive-data review checklist, reviewer guidance, and safe use of AI assistants.
+
 ## Licence
 
 THIS INFORMATION IS LICENSED UNDER THE CONDITIONS OF THE OPEN GOVERNMENT LICENCE found at:
