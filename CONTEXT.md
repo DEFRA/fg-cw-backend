@@ -24,5 +24,11 @@
 
 ## De-duplication
 
-**Dedupe Assessment**
-: The decision for one application: Not set, Not duplicate, or Duplicate with another application. This is a fixed process-specific decision, rather than one of several independent kinds of label.
+**Clean the list**
+: A case list page where caseworkers find applications that may be duplicates and work through them. It is configured per case type and shown as a tab on that case type's list.
+
+**Issue**
+: The applications in one case type that share a grouping key (such as SBI), when there is more than one. Closed applications stay in the issue but do not count towards its open values. Its status is Not started, In progress, Contacted customer or Completed. Avoid: group, duplicate group.
+
+**Grouping Key**
+: The configured case values that decide which issue an application belongs to. Changing it changes every issue's identity.
