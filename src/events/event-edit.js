@@ -1,12 +1,14 @@
 import Boom from "@hapi/boom";
+import { appendEdit, editedEntry } from "./event-history.js";
 import { REDRIVABLE_STATUSES } from "./event-redrive.js";
 import { payloadChanges, payloadHash } from "./payload-changes.js";
+import { payloadRevisionOf } from "./payload-revision.js";
 import { isPlainObject } from "./plain-json.js";
 
 export const EDIT_NOTE_MAX = 500;
 
-// Measured pretty-printed, as the admin shows it. The row holds the payload
-// twice once edited, and the admin renders it a line at a time.
+// Measured pretty-printed, as the admin shows it. A row can hold seven
+// payloads once edited, and the admin renders them a line at a time.
 export const PAYLOAD_MAX_BYTES = 256 * 1024;
 
 export const TOO_LARGE = "TOO_LARGE";
@@ -125,33 +127,29 @@ export const auditedEdit = (result, error) =>
       }
     : { reason: editFailureReason(error) };
 
-// Revision 0 is a row never edited: the field is missing, null or 0.
+// Revision 0 is a row never edited: the field is missing.
 export const editFence = (revision) => ({
   status: { $in: REDRIVABLE_STATUSES },
-  payloadRevision: revision === 0 ? { $in: [null, 0] } : revision,
+  payloadRevision: revision === 0 ? { $exists: false } : revision,
 });
 
 export const isStaleEdit = (row, revision) =>
-  (row.payloadRevision ?? 0) !== revision;
+  payloadRevisionOf(row) !== revision;
 
-// None of these fields is in a model, so a poller's `$set` never names them
-// and cannot erase them. The original is given on the first edit only and
-// stays for the row's lifetime; not keyed on revision 0, as a purge or a
-// redrive moves the revision on too.
-export const editUpdate = ({
-  event,
-  by,
-  note,
-  revision,
-  original,
-  inboxColumns,
-  at,
-}) => ({
-  $set: {
-    event,
-    payloadRevision: revision + 1,
-    lastEdit: { at: (at ?? new Date()).toISOString(), by: by ?? null, note },
-    ...(original !== undefined && { originalPayload: original }),
-    ...inboxColumns,
+const literalsOf = (fields) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, { $literal: value }]),
+  );
+
+// Every request value is a `$literal`, so a `$` string in it is never read as a
+// field path.
+export const editUpdate = ({ at, event, by, note, revision, inboxColumns }) => [
+  {
+    $set: {
+      event: { $literal: event },
+      payloadRevision: revision + 1,
+      ...literalsOf(inboxColumns),
+      history: appendEdit(editedEntry({ at, by, note })),
+    },
   },
-});
+];

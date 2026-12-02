@@ -1,8 +1,7 @@
 // Whether trying a failed event again could ever work. Only the code that threw
 // knows: a bad message, or a definition that will not build, is just as bad next
 // time, while a database or network fault is not. Anything that does not say is
-// retried, so existing rows and every handler without an opinion keep the
-// behaviour they had.
+// retried.
 
 export const markPermanentFailure = (error) =>
   Object.assign(error, { retryable: false });

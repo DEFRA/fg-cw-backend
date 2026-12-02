@@ -5,7 +5,9 @@ import {
   editInboxPayload,
   editOutboxPayload,
   getInboxEvent,
+  getInboxEventStatus,
   getOutboxEvent,
+  getOutboxEventStatus,
   purgeInboxEvent,
   purgeOutboxEvent,
   redriveInboxEvent,
@@ -27,12 +29,10 @@ const aDeadRow = (overrides) => ({
   status: "DEAD_LETTER",
   completionAttempts: 5,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   expireAt: null,
-  lastError: { name: "TypeError", message: "boom", at: null },
+  lastError: { name: "TypeError", message: "boom" },
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-1", type: "cloud.defra.test.x", data: { amount: "12" } },
   ...overrides,
@@ -61,6 +61,14 @@ describe("the event actuators, to a client other than fg-gas-backend", () => {
   it.each([
     ["reading an inbox event", (id) => getInboxEvent(id, OTHER_CLIENT)],
     ["reading an outbox event", (id) => getOutboxEvent(id, OTHER_CLIENT)],
+    [
+      "polling an inbox event's status",
+      (id) => getInboxEventStatus(id, OTHER_CLIENT),
+    ],
+    [
+      "polling an outbox event's status",
+      (id) => getOutboxEventStatus(id, OTHER_CLIENT),
+    ],
     [
       "redriving an inbox event",
       (id) =>

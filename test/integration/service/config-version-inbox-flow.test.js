@@ -243,7 +243,7 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
     const row = await settlesAs(received.MessageId, "COMPLETED");
 
     expect(row.completionAttempts).toBe(0);
-    expect(row.attemptHistory).toEqual([]);
+    expect(row).not.toHaveProperty("history");
     const [version] = await versionsOf(grantCode);
     expect(version).toMatchObject({
       grantCode,
@@ -290,7 +290,7 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
     const row = await settlesAs(received.MessageId, "COMPLETED");
 
     expect(row.completionAttempts).toBe(0);
-    expect(row.attemptHistory).toEqual([]);
+    expect(row).not.toHaveProperty("history");
     const [version] = await versionsOf(grantCode);
     expect(version).toMatchObject({
       grantCode,
@@ -325,7 +325,7 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
       const row = await settlesAs(received.MessageId, "COMPLETED");
 
       expect(row.completionAttempts).toBe(0);
-      expect(row.attemptHistory).toEqual([]);
+      expect(row).not.toHaveProperty("history");
       expect(warned).toHaveBeenCalledWith(
         expect.stringContaining(`Skipping config version: ${grantCode}@1.0.0`),
       );
@@ -429,8 +429,10 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
       const row = await settlesAs(received.MessageId, "DEAD_LETTER");
 
       expect(row.completionAttempts).toBe(1);
-      expect(row.attemptHistory).toHaveLength(1);
-      expect(row.retryable).toBe(false);
+      expect(row.history.map(({ kind }) => kind)).toEqual([
+        "attempt",
+        "dead-lettered",
+      ]);
       expect(row.lastError.message).toContain(reason);
       await expect(versionsOf(grantCode)).resolves.toEqual([]);
       expect(logged).toHaveBeenCalledWith(
@@ -509,7 +511,7 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
       const row = await settlesAs(received.MessageId, "COMPLETED");
 
       expect(row.completionAttempts).toBe(2);
-      expect(row.attemptHistory.map((a) => a.message)).toEqual([
+      expect(row.history.map(({ message }) => message)).toEqual([
         "S3 service error fetching cw.json: SlowDown",
         "S3 service error fetching cw.json: SlowDown",
       ]);
@@ -530,11 +532,10 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
 
       expect(MAX_RETRIES).toBe(5);
       expect(row.completionAttempts).toBe(MAX_RETRIES);
-      expect(row.attemptHistory).toHaveLength(MAX_RETRIES);
-      expect(new Set(row.attemptHistory.map((a) => a.name))).toEqual(
-        new Set(["MongoNetworkError"]),
+      expect(row.history.slice(0, -1).map(({ name }) => name)).toEqual(
+        Array(MAX_RETRIES).fill("MongoNetworkError"),
       );
-      expect(row.retryable).toBe(true);
+      expect(row.history.at(-1).kind).toBe("dead-lettered");
       await expect(versionsOf(grantCode)).resolves.toEqual([]);
     });
   });
@@ -562,8 +563,10 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
 
     const row = await settlesAs(received.MessageId, "COMPLETED");
 
-    expect(row.retryable).toBe(true);
-    expect(row.lastRedrive.by).toBe("operator@example.com");
+    expect(row.history.at(-1)).toMatchObject({
+      kind: "redriven",
+      by: "operator@example.com",
+    });
     const [version] = await versionsOf(grantCode);
     expect(version).toMatchObject({
       version: "2.0.0",
@@ -626,9 +629,7 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
 
       expect(stuckRow.eventTime <= otherRow.eventTime).toBe(true);
       expect(stuckRow.completionAttempts).toBe(MAX_RETRIES);
-      expect(otherRow.completionDate < stuckRow.attemptHistory.at(-1).at).toBe(
-        true,
-      );
+      expect(otherRow.completionDate < stuckRow.history.at(-1).at).toBe(true);
       await expect(versionsOf(other)).resolves.toHaveLength(1);
       await expect(versionsOf(stuck)).resolves.toEqual([]);
     });

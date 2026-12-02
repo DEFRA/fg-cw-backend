@@ -74,12 +74,10 @@ const aDeadInboxDoc = (overrides = {}) => ({
   completionAttempts: MAX_RETRIES,
   eventTime: STORED_EVENT.time,
   publicationDate: "2026-06-16T10:00:01.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   expireAt: null,
-  lastError: { name: "TypeError", message: "boom", at: null },
+  lastError: { name: "TypeError", message: "boom" },
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: STORED_EVENT,
   ...overrides,
@@ -92,12 +90,10 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   expireAt: null,
   lastError: null,
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: {
     id: "evt-2",
@@ -197,7 +193,7 @@ describe("POST /actuators/events/inbox/{id}/payload", () => {
     });
   });
 
-  it("saves the payload, keeps the original and records the edit, leaving the status alone", async () => {
+  it("saves the payload and records the edit with the payload it replaced, leaving the status alone", async () => {
     const doc = await aStoredInbox();
 
     await editInboxPayload(idOf(doc), anEdit());
@@ -206,13 +202,16 @@ describe("POST /actuators/events/inbox/{id}/payload", () => {
 
     expect(stored.status).toBe("DEAD_LETTER");
     expect(stored.event).toEqual(anEditedEvent());
-    expect(stored.originalPayload).toEqual(STORED_EVENT);
     expect(stored.payloadRevision).toBe(1);
-    expect(stored.lastEdit).toEqual({
-      at: expect.any(String),
-      by: "donatas",
-      note: NOTE,
-    });
+    expect(stored.history).toEqual([
+      {
+        kind: "payload-edited",
+        at: expect.any(String),
+        by: "donatas",
+        note: NOTE,
+        before: STORED_EVENT,
+      },
+    ]);
     expect(stored.completionAttempts).toBe(MAX_RETRIES);
     expect(stored.lastError.message).toBe("boom");
   });
@@ -251,7 +250,7 @@ describe("POST /actuators/events/inbox/{id}/payload", () => {
     expect(stored.eventTime).toBe("2026-06-17T09:00:00.000Z");
   });
 
-  it("keeps the first edit's original through a second edit", async () => {
+  it("keeps what each of two edits replaced", async () => {
     const doc = await aStoredInbox();
 
     await editInboxPayload(idOf(doc), anEdit());
@@ -269,8 +268,10 @@ describe("POST /actuators/events/inbox/{id}/payload", () => {
     expect(payload.payloadRevision).toBe(2);
     expect(stored.payloadRevision).toBe(2);
     expect(stored.event.data.amount).toBe(13);
-    expect(stored.originalPayload).toEqual(STORED_EVENT);
-    expect(stored.lastEdit.note).toBe("and again");
+    expect(stored.history).toMatchObject([
+      { note: NOTE, before: STORED_EVENT },
+      { note: "and again", before: anEditedEvent() },
+    ]);
   });
 });
 
@@ -327,7 +328,7 @@ describe("the edit fence", () => {
   });
 
   // The purge moved the revision on, but nobody had edited the row yet.
-  it("keeps the original on the first edit of a purged row", async () => {
+  it("keeps the payload the first edit of a purged row replaced", async () => {
     const doc = await aStoredInbox();
     await purgeInboxEvent(idOf(doc), {
       by: "donatas",
@@ -343,7 +344,10 @@ describe("the edit fence", () => {
 
     expect(opened.payloadRevision).toBe(1);
     expect(stored.payloadRevision).toBe(2);
-    expect(stored.originalPayload).toEqual(STORED_EVENT);
+    expect(stored.history).toMatchObject([
+      { kind: "purged" },
+      { kind: "payload-edited", before: STORED_EVENT },
+    ]);
   });
 
   // Should the row die again, an editor opened before the redrive is stale.
@@ -376,22 +380,14 @@ describe("the edit fence", () => {
     expect(refusal.status).toBe(409);
   });
 
-  it.each([
-    ["inbox", aStoredInbox, editInboxPayload, () => inbox],
-    ["outbox", aStoredOutbox, editOutboxPayload, () => outbox],
-  ])(
-    "edits a %s row stored with payloadRevision 0 at revision 0",
-    async (box, aStored, editPayload, collectionOf) => {
-      const doc = await aStored({ payloadRevision: 0 });
+  it("500s a revision that is not a number, rather than calling it stale", async () => {
+    const doc = await aStoredInbox({ payloadRevision: null });
 
-      const { payload } = await editPayload(idOf(doc), anEdit());
+    const refusal = await refusalOf(editInboxPayload(idOf(doc), anEdit()));
 
-      expect(payload.payloadRevision).toBe(1);
-      expect((await collectionOf().findOne({ _id: doc._id })).event).toEqual(
-        anEditedEvent(),
-      );
-    },
-  );
+    expect(refusal.status).toBe(500);
+    expect((await inbox.findOne({ _id: doc._id })).event).toEqual(STORED_EVENT);
+  });
 
   it("412s a revision the row has not reached", async () => {
     const doc = await aStoredInbox();
@@ -409,7 +405,6 @@ describe("the edit fence", () => {
       {
         completionAttempts: 0,
         claimedBy: "edit-test",
-        claimedAt: new Date("2026-06-16T10:00:00.000Z"),
         claimExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
       },
     ],
@@ -427,7 +422,7 @@ describe("the edit fence", () => {
         "not editable (DEAD_LETTER or PURGED)",
       );
       expect(stored.event).toEqual(STORED_EVENT);
-      expect(stored).not.toHaveProperty("lastEdit");
+      expect(stored).not.toHaveProperty("history");
     },
   );
 });
@@ -530,7 +525,7 @@ describe("edit refusals", () => {
 
     expect(stored.event).toEqual(STORED_EVENT);
     expect(stored).not.toHaveProperty("payloadRevision");
-    expect(stored).not.toHaveProperty("originalPayload");
+    expect(stored).not.toHaveProperty("history");
   });
 });
 
@@ -638,8 +633,7 @@ describe("an edit whose audit event cannot be written", () => {
     expect(refusal.status).toBe(500);
     expect(stored.event).toEqual(STORED_EVENT);
     expect(stored).not.toHaveProperty("payloadRevision");
-    expect(stored).not.toHaveProperty("lastEdit");
-    expect(stored).not.toHaveProperty("originalPayload");
+    expect(stored).not.toHaveProperty("history");
     expect(await auditsFor(doc)).toHaveLength(0);
   });
 
@@ -681,7 +675,7 @@ describe("POST /actuators/events/outbox/{id}/payload", () => {
     });
     expect(stored.status).toBe("DEAD_LETTER");
     expect(stored.event.messageGroupId).toBe("group-2");
-    expect(stored.originalPayload).toEqual(doc.event);
+    expect(stored.history[0].before).toEqual(doc.event);
     expect(audit.event.audit.details.event).toMatchObject({
       box: "outbox",
       changedPaths: ["/messageGroupId"],
@@ -765,25 +759,27 @@ describe("the detail response of an edited row", () => {
 
     expect(payload).toMatchObject({
       payloadRevision: 0,
-      lastEdit: null,
       payloadIsPlainJson: true,
+      history: [],
     });
-    expect(payload.originalPayload ?? null).toBeNull();
   });
 
-  it("answers the revision, the edit record and the original", async () => {
+  it("answers the revision and the edit with the payload it replaced", async () => {
     const doc = await aStoredInbox();
     await editInboxPayload(idOf(doc), anEdit());
 
     const { payload } = await getInboxEvent(idOf(doc));
 
     expect(payload.payloadRevision).toBe(1);
-    expect(payload.lastEdit).toEqual({
-      at: expect.any(String),
-      by: "donatas",
-      note: NOTE,
-    });
-    expect(payload.originalPayload).toEqual(STORED_EVENT);
+    expect(payload.history).toEqual([
+      {
+        kind: "payload-edited",
+        at: expect.any(String),
+        by: "donatas",
+        note: NOTE,
+        before: STORED_EVENT,
+      },
+    ]);
   });
 
   it("says a payload holding a BSON Date is not plain JSON", async () => {
@@ -829,8 +825,8 @@ describe("a payload holding BSON numbers", () => {
     const row = await outbox.findOne({ _id: doc._id });
 
     expect(row.event.data).toEqual(detail.event.data);
-    expect(row.originalPayload.data.big).toBeInstanceOf(Long);
-    expect(row.originalPayload.data.amount).toBeInstanceOf(Decimal128);
+    expect(row.history[0].before.data.big).toBeInstanceOf(Long);
+    expect(row.history[0].before.data.amount).toBeInstanceOf(Decimal128);
 
     const [audit] = await auditsFor(doc);
     const { beforeHash, afterHash } = audit.event.audit.details.event;
@@ -840,7 +836,7 @@ describe("a payload holding BSON numbers", () => {
     const { payload: after } = await getOutboxEvent(idOf(doc));
 
     expect(after.payloadIsPlainJson).toBe(true);
-    expect(after.originalPayload.data).toEqual(detail.event.data);
+    expect(after.history[0].before.data).toEqual(detail.event.data);
   });
 
   it("serves a safe Long as a number, which an untouched save leaves UNCHANGED", async () => {
@@ -862,8 +858,8 @@ describe("a payload holding BSON numbers", () => {
   });
 });
 
-// The poller saves a row with `$set: toDocument()`, and no model names the
-// edit's fields - so handling the redriven row leaves them in place.
+// The poller saves processing state only, so handling the redriven row leaves
+// the edit in place.
 describe("an edited row the poller then handles", () => {
   it.each([
     ["inbox", () => inbox, aStoredInbox, editInboxPayload, redriveInboxEvent],
@@ -875,7 +871,7 @@ describe("an edited row the poller then handles", () => {
       redriveOutboxEvent,
     ],
   ])(
-    "keeps the %s edit record, the original and the revision",
+    "keeps the %s edit, the payload it replaced and the revision",
     async (_, collection, aStored, edit, redrive) => {
       const doc = await aStored();
       await edit(
@@ -888,8 +884,8 @@ describe("an edited row the poller then handles", () => {
       const handled = await handledByThePoller(collection(), doc);
 
       expect(handled.event.id).toBe("evt-edited");
-      expect(handled.lastEdit).toEqual(edited.lastEdit);
-      expect(handled.originalPayload).toEqual(doc.event);
+      expect(handled.history[0]).toEqual(edited.history[0]);
+      expect(handled.history[0].before).toEqual(doc.event);
       expect(handled.payloadRevision).toBe(2);
     },
   );

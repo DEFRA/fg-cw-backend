@@ -78,10 +78,11 @@ Shared modules, referenced by any layer
   (`event-status-values.js`), what a detail view of one contains
   (`event-detail.js`), what redriving one means (`event-redrive.js`), what
   purging one means (`event-purge.js`), what editing one's payload means
-  (`event-edit.js`, with `payload-changes.js` saying where an edit landed and
-  `plain-json.js` whether a payload survives a JSON round trip), how long a
-  terminal one is kept (`event-retention.js`), how a failure is recorded
-  (`last-error.js`), and whether retrying it could ever work (`retryable.js`)
+  (`event-edit.js`, with `payload-changes.js` saying where an edit landed,
+  `payload-revision.js` which payload an editor saw and `plain-json.js` whether
+  a payload survives a JSON round trip), how long a
+  terminal one is kept (`event-retention.js`), what has happened to one
+  (`event-history.js`), and whether retrying it could ever work (`retryable.js`)
 
 `src/events/` lived in `src/common/` and did not belong there: `common` is
 infrastructure, and these files are nothing but opinion about one part of the
