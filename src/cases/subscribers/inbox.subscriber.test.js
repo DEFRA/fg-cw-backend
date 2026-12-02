@@ -15,6 +15,7 @@ import { withTraceParent } from "../../common/trace-parent.js";
 import { markPermanentFailure } from "../../events/retryable.js";
 import { Inbox } from "../models/inbox.js";
 import {
+  cleanupStaleLocks,
   freeFifoLock,
   getFifoLocks,
   setFifoLock,
@@ -22,8 +23,11 @@ import {
 import {
   claimEvents,
   findNextMessage,
+  processExpiredEvents,
   update,
   updateDeadEvents,
+  updateFailedEvents,
+  updateResubmittedEvents,
 } from "../repositories/inbox.repository.js";
 import { updateSupplementaryDataUseCase } from "../use-cases/update-supplementary-data.use-case.js";
 import { handleCaseStatusUpdateUseCase } from "../use-cases/handle-case-status-update.use-case.js";
@@ -79,7 +83,7 @@ describe("inbox.subscriber", () => {
     );
     claimEvents.mockResolvedValue([Inbox.createMock()]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ upsertedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     vi.spyOn(InboxSubscriber.prototype, "processEvents").mockResolvedValue();
     const subscriber = new InboxSubscriber();
@@ -130,7 +134,7 @@ describe("inbox.subscriber", () => {
       createInbox({ segregationRef: "ref_1", source: "AS" }),
     ]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ upsertedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
 
     claimEvents
@@ -173,7 +177,7 @@ describe("inbox.subscriber", () => {
       createInbox({ segregationRef: "ref_1", source: "CW" }),
     ]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ upsertedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     claimEvents.mockResolvedValue([
       Inbox.createMock({
@@ -195,7 +199,7 @@ describe("inbox.subscriber", () => {
   it("should skip processing when lock is not acquired", async () => {
     getFifoLocks.mockResolvedValue([]);
     findNextMessage.mockResolvedValue({ segregationRef: "ref_1" });
-    setFifoLock.mockResolvedValue({ upsertedCount: 0, matchedCount: 0 });
+    setFifoLock.mockResolvedValue(false);
 
     const subscriber = new InboxSubscriber();
     const processEventsSpy = vi
@@ -207,6 +211,30 @@ describe("inbox.subscriber", () => {
     expect(setFifoLock).toHaveBeenCalledWith("INBOX", "ref_1");
     expect(claimEvents).not.toHaveBeenCalled();
     expect(processEventsSpy).not.toHaveBeenCalled();
+  });
+
+  it("should skip the reference and continue housekeeping when another worker holds the lock", async () => {
+    vi.spyOn(logger, "error");
+    getFifoLocks.mockResolvedValue([]);
+    findNextMessage.mockResolvedValue({ segregationRef: "ref_1" });
+    setFifoLock.mockResolvedValue(false);
+
+    const subscriber = new InboxSubscriber();
+    subscriber.start();
+
+    await vi.waitFor(() => {
+      expect(cleanupStaleLocks).toHaveBeenCalledWith(InboxSubscriber.ACTOR);
+    });
+    subscriber.stop();
+
+    expect(claimEvents).not.toHaveBeenCalled();
+    expect(freeFifoLock).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(updateResubmittedEvents).toHaveBeenCalled();
+    expect(updateFailedEvents).toHaveBeenCalled();
+    expect(updateDeadEvents).toHaveBeenCalled();
+    expect(processExpiredEvents).toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it("should skip polling when no available segregationRef", async () => {
@@ -247,7 +275,7 @@ describe("inbox.subscriber", () => {
 
       const spy1 = vi.spyOn(InboxSubscriber.prototype, "processEvents");
       spy1.mockResolvedValue();
-      setFifoLock.mockResolvedValue({ upsertedCount: 1, modifiedCount: 1 });
+      setFifoLock.mockResolvedValue(true);
       freeFifoLock.mockResolvedValue();
       getFifoLocks.mockResolvedValue([]);
       findNextMessage.mockResolvedValue({ segregationRef: "ref-2" });
@@ -504,7 +532,7 @@ describe("InboxSubscriber writes only while it holds the claim", () => {
   it("runs claimed events inside the claim's own store", async () => {
     const subscriber = new InboxSubscriber();
     claimEvents.mockResolvedValue([Inbox.createMock()]);
-    setFifoLock.mockResolvedValue({ upsertedCount: 1, matchedCount: 0 });
+    setFifoLock.mockResolvedValue(true);
     let seen = null;
     vi.spyOn(subscriber, "processEvents").mockImplementation(async () => {
       seen = subscriber.asyncLocalStorage.getStore();
