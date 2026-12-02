@@ -21,3 +21,8 @@ pact/
 .env.test
 COORDINATION_MESSAGE_LAND_GRANTS_API.md
 test/contract/README-LAND-GRANTS-API.md
+
+# Key files
+*.pem
+*.key
+*.pfx

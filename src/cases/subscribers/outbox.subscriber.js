@@ -60,13 +60,11 @@ export class OutboxSubscriber {
     }
   }
 
-  // eslint-disable-next-line complexity
   async processWithLock(claimToken, segregationRef) {
-    const lock = await setFifoLock(OutboxSubscriber.ACTOR, segregationRef);
-
-    if (lock.upsertedCount === 0 && lock.matchedCount === 0) {
+    const acquired = await setFifoLock(OutboxSubscriber.ACTOR, segregationRef);
+    if (!acquired) {
       logger.info(
-        `Inbox unable to process lock for segregationRef ${segregationRef}`,
+        `Outbox unable to process lock for segregationRef ${segregationRef}`,
       );
       return;
     }
@@ -161,7 +159,9 @@ export class OutboxSubscriber {
   async start() {
     logger.info("Starting outbox subscriber");
     this.running = true;
-    this.poll();
+    this.poll().catch((error) =>
+      logger.error(error, "Outbox subscriber stopped unexpectedly"),
+    );
   }
 
   stop() {

@@ -49,7 +49,7 @@ const createMockInbox = (id, time, segregationRef) => {
     event: {
       time,
     },
-  });
+  }).toDocument();
 };
 
 describe("inbox", () => {
@@ -90,7 +90,10 @@ describe("inbox", () => {
       ),
     ]);
 
-    const records = await claimEvents(randomUUID(), segregationRef, 4);
+    const records = [
+      ...(await claimEvents(randomUUID(), segregationRef)),
+      ...(await claimEvents(randomUUID(), segregationRef)),
+    ];
     expect(records).toHaveLength(4);
     expect(records[0]._id).toBe("1");
     expect(records[1]._id).toBe("2");

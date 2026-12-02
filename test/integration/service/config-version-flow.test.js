@@ -95,7 +95,6 @@ describe("config broker message flow", { timeout: 60000 }, () => {
     const row = await settlesAs(grantCode, "DEAD_LETTER");
 
     expect(row.completionAttempts).toBe(1);
-    expect(row.retryable).toBe(false);
     expect(row.lastError.message).toContain("has no bucket (path attribute)");
     await expect(versionsOf(grantCode)).resolves.toEqual([]);
   });
@@ -117,9 +116,7 @@ describe("config broker message flow", { timeout: 60000 }, () => {
     const id = dead._id.toHexString();
     const { payload: detail } = await getInboxEvent(id);
     expect(detail).toMatchObject({
-      type: "config-version.updated",
-      source: "CB",
-      segregationRef: grantCode,
+      eventType: "ConfigVersionUpdated",
       status: "DEAD_LETTER",
     });
 
@@ -131,7 +128,11 @@ describe("config broker message flow", { timeout: 60000 }, () => {
 
     const row = await settlesAs(grantCode, "COMPLETED");
 
-    expect(row.retryable).toBe(true);
+    expect(row.history.map(({ kind }) => kind)).toEqual([
+      "attempt",
+      "dead-lettered",
+      "redriven",
+    ]);
     await expect(versionsOf(grantCode)).resolves.toHaveLength(1);
   });
 });

@@ -23,6 +23,16 @@ export const getInboxEvent = (id, token = `Bearer ${CASE_READER_TOKEN}`) =>
 export const getOutboxEvent = (id, token = `Bearer ${CASE_READER_TOKEN}`) =>
   get(`/actuators/events/outbox/${id}`, undefined, token);
 
+export const getInboxEventStatus = (
+  id,
+  token = `Bearer ${CASE_READER_TOKEN}`,
+) => get(`/actuators/events/inbox/${id}/status`, undefined, token);
+
+export const getOutboxEventStatus = (
+  id,
+  token = `Bearer ${CASE_READER_TOKEN}`,
+) => get(`/actuators/events/outbox/${id}/status`, undefined, token);
+
 export const redriveInboxEvent = (
   id,
   { by } = {},
@@ -106,6 +116,12 @@ export const queryBucket = (bucketId, payload, headers = {}) =>
     payload,
   });
 
+export const summariseBucket = (bucketId, summaryId, payload, headers = {}) =>
+  wreck.post(`/actuators/buckets/${bucketId}/summaries/${summaryId}`, {
+    headers: asCaseReader(headers),
+    payload,
+  });
+
 export const readTimeline = (ref, headers = {}) =>
   wreck.post("/actuators/timeline", {
     headers: asCaseReader(headers),
@@ -144,3 +160,12 @@ export const fetchWorkflowDefinition = (code, version, { by }, headers = {}) =>
     withActor(`/actuators/workflows/${code}/versions/${version}/fetch`, by),
     { headers: asCaseReader(headers) },
   );
+
+export const listExploreSources = (headers = {}) =>
+  wreck.get("/actuators/explore/sources", { headers: asCaseReader(headers) });
+
+export const queryExplore = (payload, headers = {}) =>
+  wreck.post("/actuators/explore/query", {
+    headers: asCaseReader({ "x-explore-time-left-ms": "9500", ...headers }),
+    payload,
+  });

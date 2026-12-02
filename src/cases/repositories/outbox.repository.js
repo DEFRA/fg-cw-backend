@@ -1,12 +1,11 @@
 import { actuatorBoxQueries } from "./actuator-box.repository.js";
 import { config } from "../../common/config.js";
 import {
-  claimExpiredAttempt,
-  claimExpiredError,
-  withErrorKey,
-  pushAttemptUpdate,
-} from "../../events/last-error.js";
-import { withoutStamps } from "../../events/stamps.js";
+  claimExpiredUpdate,
+  deadLetterUpdate,
+  saveUpdate,
+  TERMINAL_STATUSES,
+} from "../../events/event-history.js";
 import { logger } from "../../common/logger.js";
 import { db } from "../../common/mongo-client.js";
 import { Outbox, OutboxStatus } from "../models/outbox.js";
@@ -17,6 +16,8 @@ const MAX_RETRIES = parseInt(config.get("outbox.outboxMaxRetries"));
 const EXPIRES_IN_MS = parseInt(config.get("outbox.outboxExpiresMs"));
 const NUMBER_OF_RECORDS = parseInt(config.get("outbox.outboxClaimMaxRecords"));
 
+const CLAIM_PROJECTION = { history: 0, lastError: 0 };
+
 export const findNextMessage = async (lockIds) => {
   const doc = await db.collection(collection).findOne(
     {
@@ -25,7 +26,10 @@ export const findNextMessage = async (lockIds) => {
       completionAttempts: { $lt: MAX_RETRIES },
       segregationRef: { $nin: lockIds },
     },
-    { sort: { publicationDate: 1 } },
+    {
+      sort: { publicationDate: 1 },
+      projection: { _id: 0, segregationRef: 1 },
+    },
   );
   return doc;
 };
@@ -50,11 +54,14 @@ export const claimEvents = async (claimedBy, segregationRef) => {
         $set: {
           status: OutboxStatus.PROCESSING,
           claimedBy,
-          claimedAt: new Date(),
           claimExpiresAt: new Date(Date.now() + EXPIRES_IN_MS),
         },
       },
-      { sort: { publicationDate: 1 }, returnDocument: "after" },
+      {
+        sort: { publicationDate: 1 },
+        returnDocument: "after",
+        projection: CLAIM_PROJECTION,
+      },
     );
     docs.push(document);
   }
@@ -66,13 +73,10 @@ export const claimEvents = async (claimedBy, segregationRef) => {
   return documents.map((doc) => Outbox.fromDocument(doc));
 };
 
-export const update = async (event, claimedBy) => {
-  const { _id, ...updateDoc } = withoutStamps(event.toDocument());
-
-  return db
+export const update = async (event, claimedBy) =>
+  db
     .collection(collection)
-    .updateOne({ _id, claimedBy }, { $set: updateDoc });
-};
+    .updateOne({ _id: event._id, claimedBy }, saveUpdate(event.save));
 
 export const insertMany = async (events, session) => {
   return db.collection(collection).insertMany(
@@ -85,26 +89,9 @@ export const updateExpiredEvents = async () => {
   const results = await db.collection(collection).updateMany(
     {
       claimExpiresAt: { $lt: new Date() },
-      status: {
-        $nin: [
-          OutboxStatus.DEAD_LETTER,
-          OutboxStatus.COMPLETED,
-          OutboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    {
-      $set: {
-        status: OutboxStatus.FAILED,
-        ...withErrorKey(claimExpiredError()),
-        claimedAt: null,
-        claimExpiresAt: null,
-        claimedBy: null,
-      },
-      // A sweep never loads the model, so Mongo applies the history cap.
-      $push: pushAttemptUpdate(claimExpiredAttempt()),
-      $inc: { completionAttempts: 1 },
-    },
+    claimExpiredUpdate(OutboxStatus.FAILED, new Date().toISOString()),
   );
   return results;
 };
@@ -117,7 +104,6 @@ export const updateFailedEvents = async () => {
     {
       $set: {
         status: OutboxStatus.RESUBMITTED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
@@ -134,7 +120,6 @@ export const updateResubmittedEvents = async () => {
     {
       $set: {
         status: OutboxStatus.PUBLISHED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
@@ -158,22 +143,9 @@ export const updateDeadEvents = async () => {
       // `OUTBOX_MAX_RETRIES` puts already-succeeded rows at or above it.
       // PURGED is terminal too, and it always sits at the cap - it got there
       // by dying - so without it here the sweep would undo every purge.
-      status: {
-        $nin: [
-          OutboxStatus.DEAD_LETTER,
-          OutboxStatus.COMPLETED,
-          OutboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    {
-      $set: {
-        status: OutboxStatus.DEAD_LETTER,
-        claimedAt: null,
-        claimExpiresAt: null,
-        claimedBy: null,
-      },
-    },
+    deadLetterUpdate(new Date().toISOString()),
   );
   return results;
 };
@@ -181,6 +153,7 @@ export const updateDeadEvents = async () => {
 export const {
   findDetailById,
   findStatusById,
+  findAttemptStatusById,
   redriveById,
   purgeById,
   findEditableById,

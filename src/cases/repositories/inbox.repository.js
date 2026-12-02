@@ -2,18 +2,19 @@ import { actuatorBoxQueries } from "./actuator-box.repository.js";
 import { config } from "../../common/config.js";
 import { db } from "../../common/mongo-client.js";
 import {
-  claimExpiredAttempt,
-  claimExpiredError,
-  withErrorKey,
-  pushAttemptUpdate,
-} from "../../events/last-error.js";
-import { withoutStamps } from "../../events/stamps.js";
+  claimExpiredUpdate,
+  deadLetterUpdate,
+  saveUpdate,
+  TERMINAL_STATUSES,
+} from "../../events/event-history.js";
 import { Inbox, InboxStatus } from "../models/inbox.js";
 
 const collection = "inbox";
 const MAX_RETRIES = parseInt(config.get("inbox.inboxMaxRetries"));
 const NUMBER_OF_RECORDS = parseInt(config.get("inbox.inboxClaimMaxRecords"));
 const EXPIRES_IN_MS = parseInt(config.get("inbox.inboxExpiresMs"));
+
+const CLAIM_PROJECTION = { history: 0, lastError: 0 };
 
 export const findNextMessage = async (lockIds) => {
   const doc = await db.collection(collection).findOne(
@@ -23,19 +24,18 @@ export const findNextMessage = async (lockIds) => {
       completionAttempts: { $lt: MAX_RETRIES },
       segregationRef: { $nin: lockIds },
     },
-    { sort: { eventTime: 1 } },
+    {
+      sort: { eventTime: 1 },
+      projection: { _id: 0, segregationRef: 1 },
+    },
   );
   return doc;
 };
 
-export const claimEvents = async (
-  claimedBy,
-  segregationRef,
-  numRecords = NUMBER_OF_RECORDS,
-) => {
+export const claimEvents = async (claimedBy, segregationRef) => {
   const docs = [];
 
-  for (let i = 0; i < numRecords; i++) {
+  for (let i = 0; i < NUMBER_OF_RECORDS; i++) {
     const document = await db.collection(collection).findOneAndUpdate(
       {
         status: { $eq: InboxStatus.PUBLISHED },
@@ -47,11 +47,14 @@ export const claimEvents = async (
         $set: {
           status: InboxStatus.PROCESSING,
           claimedBy,
-          claimedAt: new Date(),
           claimExpiresAt: new Date(Date.now() + EXPIRES_IN_MS),
         },
       },
-      { sort: { eventTime: 1 }, returnDocument: "after" },
+      {
+        sort: { eventTime: 1 },
+        returnDocument: "after",
+        projection: CLAIM_PROJECTION,
+      },
     );
     docs.push(document);
   }
@@ -64,26 +67,9 @@ export const processExpiredEvents = async () => {
   await db.collection(collection).updateMany(
     {
       claimExpiresAt: { $lt: new Date() },
-      status: {
-        $nin: [
-          InboxStatus.DEAD_LETTER,
-          InboxStatus.COMPLETED,
-          InboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    {
-      $set: {
-        status: InboxStatus.FAILED,
-        ...withErrorKey(claimExpiredError()),
-        claimedBy: null,
-        claimedAt: null,
-        claimExpiresAt: null,
-      },
-      // A sweep never loads the model, so Mongo applies the history cap.
-      $push: pushAttemptUpdate(claimExpiredAttempt()),
-      $inc: { completionAttempts: 1 },
-    },
+    claimExpiredUpdate(InboxStatus.FAILED, new Date().toISOString()),
   );
 };
 
@@ -100,22 +86,9 @@ export const updateDeadEvents = async () => {
       // `INBOX_MAX_RETRIES` puts already-succeeded rows at or above it.
       // PURGED is terminal too, and it always sits at the cap - it got there
       // by dying - so without it here the sweep would undo every purge.
-      status: {
-        $nin: [
-          InboxStatus.DEAD_LETTER,
-          InboxStatus.COMPLETED,
-          InboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    {
-      $set: {
-        status: InboxStatus.DEAD_LETTER,
-        claimedAt: null,
-        claimExpiresAt: null,
-        claimedBy: null,
-      },
-    },
+    deadLetterUpdate(new Date().toISOString()),
   );
   return results;
 };
@@ -128,7 +101,6 @@ export const updateFailedEvents = async () => {
     {
       $set: {
         status: InboxStatus.RESUBMITTED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
@@ -145,20 +117,12 @@ export const updateResubmittedEvents = async () => {
     {
       $set: {
         status: InboxStatus.PUBLISHED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
     },
   );
   return results;
-};
-
-export const insertMany = async (events, session) => {
-  return db.collection(collection).insertMany(
-    events.map((event) => event.toDocument()),
-    { session },
-  );
 };
 
 export const findByMessageId = async (messageId) => {
@@ -172,17 +136,15 @@ export const insertOne = async (inbox, session) => {
 
 // Matching on `claimedBy` stops a handler that outlived its claim from
 // overwriting the expiry sweep's attempt count and history.
-export const update = async (inbox, claimedBy) => {
-  const { _id, ...updateDoc } = withoutStamps(inbox.toDocument());
-
-  return db
+export const update = async (inbox, claimedBy) =>
+  db
     .collection(collection)
-    .updateOne({ _id, claimedBy }, { $set: updateDoc });
-};
+    .updateOne({ _id: inbox._id, claimedBy }, saveUpdate(inbox.save));
 
 export const {
   findDetailById,
   findStatusById,
+  findAttemptStatusById,
   redriveById,
   purgeById,
   findEditableById,
@@ -192,8 +154,7 @@ export const {
   box: "inbox",
   maxRetries: MAX_RETRIES,
   resubmittedStatus: InboxStatus.RESUBMITTED,
-  // Derived as the model derives them, so an edited envelope is claimed in
-  // its new order straight away rather than after the next poller save.
+  // So an edited envelope is handled as its new type, in its new order.
   editColumns: (event) => ({
     type: event.type ?? null,
     eventTime: event.time ?? null,

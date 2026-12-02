@@ -72,7 +72,6 @@ const editEventPayloadFor = (boxEdit) => {
         by,
         note,
         revision,
-        original: stored.lastEdit ? undefined : stored.event,
         session,
       })
     ) {

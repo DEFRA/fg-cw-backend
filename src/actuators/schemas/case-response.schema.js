@@ -28,6 +28,24 @@ const caseSeriesMemberSchema = Joi.object({
   closedAt: nullableIso,
 }).label("CaseSeriesMember");
 
+const positionNamesSchema = Joi.object({
+  phases: Joi.array()
+    .items(
+      Joi.object({ code: nullableString, name: nullableString }).label(
+        "PhaseName",
+      ),
+    )
+    .required()
+    .description("every phase of the version, in its order"),
+  stage: nullableString.required(),
+  status: nullableString.required(),
+})
+  .allow(null)
+  .description(
+    "the names of the case's version for its position; null when the case has no current version or it is not stored",
+  )
+  .label("PositionNames");
+
 export const caseSummarySchema = Joi.object({
   ...caseRow,
   originalConfigVersion: nullableString,
@@ -40,13 +58,19 @@ export const caseSummarySchema = Joi.object({
   })
     .allow(null)
     .label("CaseSeries"),
+  names: positionNamesSchema,
 }).label("CaseSummary");
 
 export const caseDataResponseSchema = Joi.object({
   case: caseSummarySchema.required(),
   storedBytes: Joi.number().integer().min(0).required(),
-  // Returned whole and never validated inside: its shape is the workflow's.
-  document: Joi.any(),
+  // Never validated inside: its shape is the workflow's.
+  document: Joi.string()
+    .base64()
+    .allow(null)
+    .description(
+      "with include=document, the case as stored: base64 of its own BSON, null when it is stored in more than 1 MiB",
+    ),
 }).label("CaseDataResponse");
 
 export const caseExistenceResponseSchema = Joi.object({

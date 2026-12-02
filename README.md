@@ -78,10 +78,11 @@ Shared modules, referenced by any layer
   (`event-status-values.js`), what a detail view of one contains
   (`event-detail.js`), what redriving one means (`event-redrive.js`), what
   purging one means (`event-purge.js`), what editing one's payload means
-  (`event-edit.js`, with `payload-changes.js` saying where an edit landed and
-  `plain-json.js` whether a payload survives a JSON round trip), how long a
-  terminal one is kept (`event-retention.js`), how a failure is recorded
-  (`last-error.js`), and whether retrying it could ever work (`retryable.js`)
+  (`event-edit.js`, with `payload-changes.js` saying where an edit landed,
+  `payload-revision.js` which payload an editor saw and `plain-json.js` whether
+  a payload survives a JSON round trip), how long a
+  terminal one is kept (`event-retention.js`), what has happened to one
+  (`event-history.js`), and whether retrying it could ever work (`retryable.js`)
 
 `src/events/` lived in `src/common/` and did not belong there: `common` is
 infrastructure, and these files are nothing but opinion about one part of the
@@ -92,6 +93,13 @@ The rule that keeps it honest: **`src/events/` may import `src/common/` and
 nothing else.** A domain module that reached into a context would tie every
 other context to that one, which is the coupling moving it out of `common` was
 meant to end. Every module may enter it; it enters no module.
+
+`explore/` in a module - what Explore may read of that module's records:
+`src/cases/explore/` declares the `cases` and `workflows` sources and
+`src/events/explore/` the `events` source. Each imports its own module and
+`src/common/` and nothing else, and is registered at startup like a bucket.
+The actuators' Explore support (`src/actuators/explore/`: the limits and
+the sources as registered) reads them only through that registry. See [Explore](#explore).
 
 `src/cases/events/` - the per-context folder holding published event shapes -
 is a different thing that shares a word: one context's outbound vocabulary,
@@ -184,8 +192,10 @@ the bucket attribute is dead-lettered. The event lands in the inbox as
 `config-version.updated` and the version is only recorded once its selected
 definition has been fetched and checked.
 
-In non-production environments, `CONFIGURATION_VARIANT=next` selects only
-`cw/cw.next.json`, with no fallback to `cw/cw.json`. Production always selects
+In non-production environments, `CONFIGURATION_VARIANT=next` prefers
+`cw/cw.next.json`, falling back to `cw/cw.json` when the variant is absent from
+the release manifest. A selected file that fails fetching or validation does
+not trigger fallback. Production always selects
 `cw/cw.json`. If the manifest has no selected definition, CW logs a warning and
 completes the inbox message without fetching or recording a version. Errors
 loading or validating a declared definition retain their existing handling.
@@ -420,11 +430,10 @@ only public API endpoint open to any client.
 A bucket is one list the grants admin can show: one collection, with
 the facts a filter or grouping may name, the
 ref kinds a search may name, a time field and its index lines. A fact may lead
-every index key (`lead`), and a value of a fact may stay out of the list until
-a switch shows it (`hidden`, `toggle`): `cw.outbox` leads with its event type
-and hides the `Audit` type that way, because that type is declared
-`hiddenByDefault`. A bucket may also read by `links`, ref kinds no search
-offers: the inbox and outbox read a case's Events tab by
+every index key (`lead`). The event boxes keep one index line per filter shape
+(none, status, type, type and status), so each list reads exactly on its own
+index; audit rows are listed with the rest. A bucket may also read by `links`,
+ref kinds no search offers: the inbox and outbox read a case's Events tab by
 `case:<workflowCode>:<caseRef>`, since two workflows may hold the same case
 reference, and the inbox reads a workflow's config version events by
 `config:<grantCode>@<version>`, one link per version, kept apart from a code or
@@ -450,16 +459,115 @@ catalogue), `POST /actuators/buckets/{bucketId}/query` and
 `POST /actuators/buckets/{bucketId}/summaries/{summaryId}` (a ranked count a
 bucket declares, such as an event list's top errors). A query takes the
 operator in two headers, `x-actor` (display name) and `x-actor-id` (Entra
-object id); a read of an `audited` bucket is audited as `QUERY_BUCKET` before
-any data is returned. A new list is a new declaration and an index migration,
-and needs no route.
+object id). A query may also say in `x-read-time-left-ms` (at most 10,000)
+how long its caller has left, and then reads for no longer than that, nor than
+the actuator's own time limit. A read of an `audited` bucket is audited as
+`QUERY_BUCKET` before any data is returned. A new list is a new declaration and
+an index migration, and needs no route.
+
+Once the server has started, every registered bucket is checked against the
+database: each index line it declares must exist as a plain index, and a
+closed fact that leads a line may hold only the values it declares, of the
+declared type. Each gap is logged as an error; none stops the service. A closed
+fact that leads no usable index is logged as not checked rather than read,
+since that read would scan the whole collection.
+
+A dead letter always holds an `errorKey`: its last error's key, or
+`No error recorded` when it died without one, so Top errors and the Error
+filter can ask for exactly those rows. A redrive drops `No error recorded`
+and keeps any other key, with the `lastError` it came from.
+
+`GET /actuators/dead-letters?from=&to=` counts the dead letters of every bucket
+that declares `bins` of them (`cw.outbox`, `cw.inbox`) in two-hour bins from
+`from`, by when each event was created, with the list each count opens. A
+bucket's `bins` must be read exactly by one of its index lines, or it does not
+start. Each bucket is one aggregation on its `status` index line, audit events counted as the list
+counts them. The aggregation reads every match in the window; the cap
+limits only the count each bin shows, which says when it is over (`capped`).
+Bounding the read itself would take one capped count per bin, twelve reads
+instead of one, so the read is bounded by the actuator's time limit instead.
+A window may be up to a week long; one of no length is one bin. It takes the same operator
+headers and is not audited: it releases counts only. fg-gas-backend reads it for
+the admin's Overview.
+
+### Explore
+
+fg-gas-backend's Explore answers support queries across both services, and
+asks this service for its part of a query on its sources (`cases`,
+`workflows` and `events`, the inbox and outbox). Each is declared by the
+module that owns its records, in that module's `explore/` folder
+(`src/cases/explore/`, `src/events/explore/`), and registered at startup
+by the cases plugin with `registerExploreSource`
+(`src/common/explore-sources/registry.js`), as it registers its buckets.
+The actuators read them only through that registry: `src/actuators/explore/`
+resolves each source's buckets and holds the limits.
+`src/actuators/explore/sources.test.js` lists the paths every source
+suggests, so a change to them shows there. Every stored field of every
+record in these sources may be read. Explore only ever reads: its code is
+handed a collection only through `src/common/explore/read-only.js`, which
+has only a collection's reads, takes only their read options and refuses a
+pipeline with `$out` or `$merge`. `src/actuators/explore/read-only.test.js`
+checks the view's methods and scans the code statically: every file under
+`src` whose path names explore, and the shared `src/common/buckets/` files.
+It fails on a driver write method named as a property, a string or a
+destructured name, and on a write stage. Outside the view and the buckets
+files it also fails on `db.collection`, a dynamic import, an import of
+`mongo-client.js`, of `mongodb` beyond its BSON types or of the buckets
+engine beyond its pure helpers, and `readStoredValues` called without the
+view; and on an Explore file importing a module that reaches Mongo, the
+audit aside.
+fg-gas-backend's tests check the shared reader's reads as they run.
+`src/common/explore/stored-document.js` is the one part of it read outside
+Explore: it reads a record as stored, its own bytes and its stored size,
+through the same read-only view. The cases repository reads a case's whole
+document for `include=document` with it, and the clients' access-token
+repository each token's row, its hash masked by Mongo.
+`src/clients/models/masked-hash.js` checks a row's bytes with
+`src/common/explore/bson-bytes.js`, so no whole hash leaves this service; the
+mask and that check stay the clients module's.
+`src/common/explore/` is the same code
+as fg-gas-backend's: the Query rules, the path grammar, the planner and the
+reader. Its tests run in fg-gas-backend, and `SHARED.sha256` pins each file
+to that copy, and each `src/common/buckets/` file it imports, directly or
+through another; this service's read timeout comes from
+`src/common/read-timeout.js`. Two routes serve fg-gas-backend, and only that
+client:
+
+- `GET /actuators/explore/sources` - its sources: each one's paths with
+  their types, indexes and known values (`_id` among them, an ObjectId read
+  through the `_id` index on cases and events).
+- `POST /actuators/explore/query` - this service's part of one Query: rows per
+  box, or the groups it counted. A cell shows an object, other than a name,
+  inline as text, every field of it; with documents asked for, a row also
+  carries its record's typed `_id`, unwind positions and BSON size. In the
+  `documents` mode it answers each row fg-gas-backend asks for (no
+  more than its limit, at most 5,000), by box and `_id`, in order: its
+  document exactly as stored (raw BSON in base64), or that it is gone, too
+  large to make, or unread past the bytes it is told it may send. Asked for
+  starts, it answers the rows in order up to the first it ran out of time or
+  work before, and says which in `ended`. An event's
+  comes with its service and box, and a workflow version's with its
+  definition, as stored or as projected, when the query names a path in it;
+  the bytes allowed count both. A fetch whose rows name another source's box,
+  an id that isn't `{ _id }` or positions that don't fit its unwind is refused
+  before any read. It takes the operator headers and `x-explore-time-left-ms`
+  (at most 10,000), and reads for no longer from when it arrived. A Query that
+  fails its rules, a malformed path or a projected `$` key among them, is
+  refused `400 EXPLORE_QUERY_INVALID`, and a second one of the same operator
+  while the first runs `429`. Each part is audited as `EXPLORE_QUERY` with the
+  operator, the source, the outcome and the rows found (for a `documents`
+  fetch, the documents sent), never what was asked; a fetch logs only the
+  bytes of the documents and joined records it sent. A refusal is logged as
+  one info line naming its reason, with no stack.
 
 ### Case actuators
 
 `/actuators/cases/*` serve the grants admin's case pages through
 fg-gas-backend. The case read takes the operator in the same two headers and
-is audited as `VIEW_CASE_DATA` before any data is returned. The existence
-check releases only yes or no, and is not audited.
+is audited as `VIEW_CASE_DATA` before any data is returned. It also names the
+case's position from the workflow version it is on now (`case.names`: every
+phase, and its stage and status), or answers `null` when that version is not
+stored. The existence check releases only yes or no, and is not audited.
 
 ### Workflow version actuators
 
@@ -483,14 +591,19 @@ operator headers and is not audited, like the case existence check.
 
 `/actuators/clients` lets the grants admin list every access token of this
 service, issue a client a token (`POST …/clients/{clientId}/tokens`, creating
-the client with `newClient`) and revoke one
+the client when it has no tokens, and answering `newClient` to say so) and
+revoke one
 (`POST …/clients/{clientId}/tokens/{tokenId}/revoke`). They take the operator
 headers. Only a new token's hash and last four characters arrive here: the
 grants admin generates the raw value and shows it once. No response, log or
 audit event carries a hash. The list is audited as `VIEW_API_CLIENT`; issue and
 revoke as `ISSUE_API_TOKEN` and `REVOKE_API_TOKEN`, under PMC `0705`.
 
-- A client may hold any number of active tokens, so a rotation overlaps.
+- A client may hold any number of active tokens, so a rotation overlaps. An
+  issue sent with `confirmed: false` is refused with 409 `HAS_ACTIVE`, and the
+  number in `active`, when the client has an active token; without
+  `confirmed` it is issued. A caller that sends `newClient` is held to it
+  instead: `true` must create the client, `false` must find it.
 - A revoke sets `revokedAt` and moves `expiresAt` to now, so auth refuses the
   token on the next request, on this image or an older one. During a Mongo
   election auth may briefly read a secondary that has not seen it yet, a

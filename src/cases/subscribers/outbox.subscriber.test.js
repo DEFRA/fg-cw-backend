@@ -13,6 +13,7 @@ import { logger } from "../../common/logger.js";
 import { publish } from "../../common/sns-client.js";
 import { Outbox } from "../models/outbox.js";
 import {
+  cleanupStaleLocks,
   freeFifoLock,
   getFifoLocks,
   setFifoLock,
@@ -55,7 +56,7 @@ describe("outbox.subscriber", () => {
     );
     claimEvents.mockResolvedValue([Outbox.createMock()]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
   });
 
@@ -90,6 +91,22 @@ describe("outbox.subscriber", () => {
     });
     expect(claimEvents).toHaveBeenCalled();
     expect(subscriber.running).toBeTruthy();
+  });
+
+  it("logs when polling stops unexpectedly", async () => {
+    const error = new Error("Polling failed");
+    vi.spyOn(logger, "error");
+    const subscriber = new OutboxSubscriber();
+    vi.spyOn(subscriber, "poll").mockRejectedValue(error);
+
+    subscriber.start();
+
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(
+        error,
+        "Outbox subscriber stopped unexpectedly",
+      ),
+    );
   });
 
   it("should stop polling after stop()", async () => {
@@ -252,7 +269,7 @@ describe("outbox.subscriber", () => {
   });
 
   it("should skip processing when lock is not acquired", async () => {
-    setFifoLock.mockResolvedValue({ upsertedCount: 0, matchedCount: 0 });
+    setFifoLock.mockResolvedValue(false);
 
     const subscriber = new OutboxSubscriber();
     const processEventsSpy = vi
@@ -264,6 +281,29 @@ describe("outbox.subscriber", () => {
     expect(setFifoLock).toHaveBeenCalledWith("OUTBOX", "ref_1");
     expect(claimEvents).not.toHaveBeenCalled();
     expect(processEventsSpy).not.toHaveBeenCalled();
+  });
+
+  it("should skip the reference and continue housekeeping when another worker holds the lock", async () => {
+    vi.spyOn(logger, "error");
+    getFifoLocks.mockResolvedValue([]);
+    setFifoLock.mockResolvedValue(false);
+
+    const subscriber = new OutboxSubscriber();
+    subscriber.start();
+
+    await vi.waitFor(() => {
+      expect(cleanupStaleLocks).toHaveBeenCalledWith(OutboxSubscriber.ACTOR);
+    });
+    subscriber.stop();
+
+    expect(claimEvents).not.toHaveBeenCalled();
+    expect(freeFifoLock).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(updateResubmittedEvents).toHaveBeenCalled();
+    expect(updateFailedEvents).toHaveBeenCalled();
+    expect(updateDeadEvents).toHaveBeenCalled();
+    expect(updateExpiredEvents).toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it("should processExpiredEvents", async () => {

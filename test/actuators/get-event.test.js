@@ -3,9 +3,12 @@ import { env } from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   getInboxEvent,
+  getInboxEventStatus,
   getOutboxEvent,
+  getOutboxEventStatus,
   seedCaseReaderToken,
 } from "../helpers/actuators.js";
+import { anAttempt } from "../fixtures/event-history.js";
 import { TestUser, getTokenFor } from "../helpers/users.js";
 
 let client;
@@ -14,6 +17,23 @@ let outbox;
 
 const FAR_FUTURE = new Date("2099-01-01T00:00:00.000Z");
 const UNKNOWN_ID = "665f1c2e9a1b2c3d4e5f6aaa";
+
+const DETAIL_KEYS = [
+  "_id",
+  "status",
+  "completionAttempts",
+  "maxAttempts",
+  "event",
+  "eventType",
+  "publicationDate",
+  "completionDate",
+  "expireAt",
+  "purgeDeletionDate",
+  "payloadRevision",
+  "payloadIsPlainJson",
+  "history",
+  "case",
+];
 
 const anInboxDoc = (overrides = {}) => ({
   _id: new ObjectId(),
@@ -25,16 +45,13 @@ const anInboxDoc = (overrides = {}) => ({
   completionAttempts: 3,
   eventTime: "2026-06-16T10:00:00.000Z",
   publicationDate: "2026-06-16T10:00:01.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: "2026-06-16T10:06:00.000Z",
   traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
+  eventType: "CaseCreate",
+  expireAt: null,
+  lastError: { name: "TypeError", message: "boom" },
+  history: [anAttempt("boom")],
   claimedBy: "test-holder",
-  claimedAt: new Date(),
   claimExpiresAt: FAR_FUTURE,
   event: {
     id: "evt-1",
@@ -51,11 +68,11 @@ const anOutboxDoc = (overrides = {}) => ({
   status: "COMPLETED",
   completionAttempts: 2,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: null,
   completionDate: "2026-06-16T10:06:00.000Z",
+  eventType: "CaseStatusUpdated",
+  expireAt: null,
   lastError: null,
   claimedBy: "test-holder",
-  claimedAt: new Date(),
   claimExpiresAt: FAR_FUTURE,
   event: {
     id: "evt-2",
@@ -126,7 +143,7 @@ describe("GET /actuators/events/inbox/{id}", () => {
     expect(JSON.stringify(payload)).not.toContain("test-holder");
   });
 
-  it("returns the dates, lastError and maxAttempts but not the claim window", async () => {
+  it("returns the dates, the history and maxAttempts", async () => {
     const doc = anInboxDoc();
     await inbox.insertOne(doc);
 
@@ -134,39 +151,38 @@ describe("GET /actuators/events/inbox/{id}", () => {
 
     expect(payload.maxAttempts).toBe(5);
     expect(payload.completionAttempts).toBe(3);
-    expect(payload.lastResubmissionDate).toBe("2026-06-16T10:05:00.000Z");
     expect(payload.completionDate).toBe("2026-06-16T10:06:00.000Z");
-    expect(payload).not.toHaveProperty("claimedAt");
-    expect(payload).not.toHaveProperty("claimExpiresAt");
-    expect(payload.lastError.name).toBe("TypeError");
+    expect(payload.history).toEqual([anAttempt("boom")]);
     expect(payload.traceparent).toBe(doc.traceparent);
   });
 
-  // Response schemas only log, so the mapper must be what strips the stack.
-  it("never returns a stack stored alongside a lastError", async () => {
+  it("never returns a payload kept as it was received", async () => {
+    const edit = {
+      kind: "payload-edited",
+      at: "2026-06-16T10:05:00.000Z",
+      by: "Ada",
+      note: "typo",
+    };
     const doc = anInboxDoc({
-      lastError: {
-        name: "Error",
-        message: "boom",
-        at: "2026-06-16T10:16:05.000Z",
-        stack: "SECRET-DETAIL-STACK",
-      },
+      history: [{ ...edit, received: { data: { clientRef: "RECEIVED" } } }],
     });
     await inbox.insertOne(doc);
 
     const { payload } = await getInboxEvent(doc._id.toHexString());
 
-    expect(JSON.stringify(payload)).not.toContain("SECRET-DETAIL-STACK");
-    expect(Object.keys(payload.lastError)).toEqual(["name", "message", "at"]);
+    expect(payload.history).toEqual([edit]);
   });
 
-  it("labels a type-less inbox row unknown and never audit", async () => {
-    const doc = anInboxDoc({ type: undefined });
+  // Response schemas only log, so the mapper is what keeps a field in.
+  it("returns only the keys it names", async () => {
+    const doc = anInboxDoc();
     await inbox.insertOne(doc);
 
     const { payload } = await getInboxEvent(doc._id.toHexString());
 
-    expect(payload.type).toBe("unknown");
+    expect(Object.keys(payload).sort()).toEqual(
+      [...DETAIL_KEYS, "messageId", "traceparent"].sort(),
+    );
   });
 });
 
@@ -187,7 +203,24 @@ describe("GET /actuators/events/outbox/{id}", () => {
     expect(payload.event.data).toEqual({ caseRef: "CASE-REF-1" });
   });
 
-  it("returns an audit event's own page by id, labelled", async () => {
+  it("never returns a payload kept as it was received", async () => {
+    const edit = {
+      kind: "payload-edited",
+      at: "2026-06-16T10:05:00.000Z",
+      by: "Ada",
+      note: "typo",
+    };
+    const doc = anOutboxDoc({
+      history: [{ ...edit, received: { data: { clientRef: "RECEIVED" } } }],
+    });
+    await outbox.insertOne(doc);
+
+    const { payload } = await getOutboxEvent(doc._id.toHexString());
+
+    expect(payload.history).toEqual([edit]);
+  });
+
+  it("returns an audit event's own page by id", async () => {
     const doc = anOutboxDoc({
       target: "arn:aws:sns:eu-west-2:000000000000:cw__sns__audit_topic_arn",
       event: { audit: { entities: [{ entity: "CASE" }], status: "success" } },
@@ -196,56 +229,7 @@ describe("GET /actuators/events/outbox/{id}", () => {
 
     const { payload } = await getOutboxEvent(doc._id.toHexString());
 
-    expect(payload.type).toBe("audit");
     expect(payload.event.audit.entities[0].entity).toBe("CASE");
-  });
-
-  it("never returns a stack stored alongside a lastError", async () => {
-    const doc = anOutboxDoc({
-      lastError: {
-        name: "Error",
-        message: "boom",
-        at: "2026-06-16T10:16:05.000Z",
-        stack: "SECRET-DETAIL-STACK",
-      },
-    });
-    await outbox.insertOne(doc);
-
-    const { payload } = await getOutboxEvent(doc._id.toHexString());
-
-    expect(JSON.stringify(payload)).not.toContain("SECRET-DETAIL-STACK");
-    expect(Object.keys(payload.lastError)).toEqual(["name", "message", "at"]);
-  });
-
-  it("labels a type-less row on another topic unknown", async () => {
-    const doc = anOutboxDoc({ event: { id: "evt-no-type" } });
-    await outbox.insertOne(doc);
-
-    const { payload } = await getOutboxEvent(doc._id.toHexString());
-
-    expect(payload.type).toBe("unknown");
-  });
-
-  it("states the stored type at the top level on a CloudEvent row", async () => {
-    const doc = anOutboxDoc();
-    await outbox.insertOne(doc);
-
-    const { payload } = await getOutboxEvent(doc._id.toHexString());
-
-    expect(payload.type).toBe(
-      "cloud.defra.prd.fg-cw-backend.case.stage.updated",
-    );
-  });
-
-  it("returns the full target ARN, not the topic name", async () => {
-    const doc = anOutboxDoc();
-    await outbox.insertOne(doc);
-
-    const { payload } = await getOutboxEvent(doc._id.toHexString());
-
-    expect(payload.target).toBe(
-      "arn:aws:sns:eu-west-2:000000000000:cw__sns__create_case_fifo.fifo",
-    );
   });
 
   it("never returns the claim token", async () => {
@@ -257,6 +241,15 @@ describe("GET /actuators/events/outbox/{id}", () => {
     expect(payload).not.toHaveProperty("claimedBy");
   });
 
+  it("returns only the keys it names", async () => {
+    const doc = anOutboxDoc();
+    await outbox.insertOne(doc);
+
+    const { payload } = await getOutboxEvent(doc._id.toHexString());
+
+    expect(Object.keys(payload).sort()).toEqual([...DETAIL_KEYS].sort());
+  });
+
   it("renders publicationDate as an ISO string", async () => {
     const doc = anOutboxDoc();
     await outbox.insertOne(doc);
@@ -264,5 +257,35 @@ describe("GET /actuators/events/outbox/{id}", () => {
     const { payload } = await getOutboxEvent(doc._id.toHexString());
 
     expect(payload.publicationDate).toBe("2026-06-16T10:00:00.000Z");
+  });
+});
+
+describe.each([
+  ["inbox", () => inbox, anInboxDoc, getInboxEventStatus],
+  ["outbox", () => outbox, anOutboxDoc, getOutboxEventStatus],
+])("GET /actuators/events/%s/{id}/status", (_box, collection, aDoc, get) => {
+  it("answers the status and the attempts against the cap alone", async () => {
+    const doc = aDoc();
+    await collection().insertOne(doc);
+
+    const { payload } = await get(doc._id.toHexString());
+
+    expect(payload).toEqual({
+      status: "COMPLETED",
+      completionAttempts: doc.completionAttempts,
+      maxAttempts: 5,
+    });
+  });
+
+  it("404s for an id that does not exist", async () => {
+    await expect(get(UNKNOWN_ID)).rejects.toThrow(
+      "Response Error: 404 Not Found",
+    );
+  });
+
+  it("rejects a request with no token", async () => {
+    await expect(get(UNKNOWN_ID, null)).rejects.toThrow(
+      "Response Error: 401 Unauthorized",
+    );
   });
 });

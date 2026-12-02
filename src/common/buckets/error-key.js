@@ -7,7 +7,7 @@
 // The shapes come from the messages this code throws and the libraries it
 // calls: interpolated ids, refs and codes, Joi's quoted paths and values,
 // MongoDB's duplicate-key documents, HTTP statuses and URLs.
-const MAX_KEY_LENGTH = 120;
+export const MAX_KEY_LENGTH = 120;
 
 const VALUE = "<v>";
 
@@ -102,6 +102,10 @@ const keyOf = ({ name, message }) => {
     .join("")
     .trimEnd();
 };
+
+// The key of a dead letter that recorded no error, so Top errors and the Error
+// filter can ask for exactly those rows rather than for a missing value.
+export const NO_ERROR_KEY = "No error recorded";
 
 // Null for a row with no recorded error: no filter can ask for a missing
 // value, so those rows are one entry of their own.

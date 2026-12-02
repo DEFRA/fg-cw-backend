@@ -4,7 +4,6 @@ import { config } from "./config.js";
 import { applyFormat } from "./format.js";
 import { logger } from "./logger.js";
 
-// eslint-disable-next-line complexity
 export const resolveJSONPath = async ({ root, path, row }) => {
   if (path === null) {
     return path;
@@ -21,7 +20,6 @@ export const resolveJSONPath = async ({ root, path, row }) => {
   return path;
 };
 
-// eslint-disable-next-line complexity
 const resolveJSONString = async ({ path, root, row }) => {
   if (isLiteralRef(path)) {
     return path.slice(1);
@@ -39,7 +37,6 @@ const resolveJSONString = async ({ path, root, row }) => {
   return path;
 };
 
-// eslint-disable-next-line complexity
 const shouldSpreadArray = (item, resolved) => {
   if (!Array.isArray(resolved)) {
     return false;
@@ -91,7 +88,6 @@ const resolveJSONObject = async ({ path, root, row }) => {
   return applyFormatsRecursively(resolved);
 };
 
-// eslint-disable-next-line complexity
 const handleSpecialCases = async ({ path, root, row }) => {
   if (isConditional(path)) {
     return resolveConditionalComponent({ path, root, row });
@@ -143,7 +139,6 @@ const isConditional = (path) =>
   path.condition &&
   hasConditionalBranch(path);
 
-// eslint-disable-next-line complexity
 const resolveGenericObject = async ({ path, root, row }) => {
   const resolved = {};
   for (const [key, val] of Object.entries(path)) {
@@ -197,10 +192,11 @@ const resolveTableSection = async ({ path, root, row }) => {
   const { rowsRef, rows, ...resolvable } = path;
   const dataRows = await resolveDataRef({ root, path: rowsRef, row });
 
-  const tableRows = [];
-  for await (const rowItem of dataRows) {
-    tableRows.push(await resolveJSONPath({ root, path: rows, row: rowItem }));
-  }
+  const tableRows = await Promise.all(
+    dataRows.map((rowItem) =>
+      resolveJSONPath({ root, path: rows, row: rowItem }),
+    ),
+  );
 
   const resolvedSection = await resolveJSONPath({
     root,
@@ -216,12 +212,11 @@ const resolveAccordionSection = async ({ path, root, row }) => {
   const { itemsRef, items, ...resolvable } = path;
   const dataItems = await resolveDataRef({ root, path: itemsRef, row });
 
-  const accordionItems = [];
-  for await (const itemData of dataItems) {
-    accordionItems.push(
-      await resolveJSONPath({ root, path: items, row: itemData }),
-    );
-  }
+  const accordionItems = await Promise.all(
+    dataItems.map((itemData) =>
+      resolveJSONPath({ root, path: items, row: itemData }),
+    ),
+  );
 
   const resolvedSection = await resolveJSONPath({
     root,
@@ -250,12 +245,12 @@ const resolveRepeatComponent = async ({ path, root, row }) => {
     path: beforeContent,
     row,
   });
-  for await (const itemData of dataItems) {
-    const resolved = await resolveJSONPath({
-      root,
-      path: items,
-      row: itemData,
-    });
+  const resolvedItems = await Promise.all(
+    dataItems.map((itemData) =>
+      resolveJSONPath({ root, path: items, row: itemData }),
+    ),
+  );
+  for (const resolved of resolvedItems) {
     if (Array.isArray(resolved)) {
       repeatedItems.push(...resolved);
     } else {
@@ -323,13 +318,9 @@ const resolveComponentContainer = async ({ path, root, row }) => {
   const content = JSONPath({ json: root, path: contentRef });
   const dataItems = content[0] || [];
 
-  const resolvedItems = [];
-  for await (const item of dataItems) {
-    const resolved = await resolveJSONPath({ root, path: item, row });
-    resolvedItems.push(resolved);
-  }
-
-  return resolvedItems;
+  return Promise.all(
+    dataItems.map((item) => resolveJSONPath({ root, path: item, row })),
+  );
 };
 
 const evaluateConditionalWithRow = async ({ condition, root, row }) => {
@@ -442,7 +433,6 @@ export const jp = ({ root, path, row }) => {
   return out.length ? out[0] : "";
 };
 
-// eslint-disable-next-line complexity
 const evalPath = ({ root, path, row }) => {
   if (typeof path !== "string") {
     return [];

@@ -7,6 +7,8 @@ export const auditEntities = {
   EVENT: "EVENT",
   // One list the grants admin surface can show, as this service declares it.
   BUCKET: "BUCKET",
+  // One source Explore reads, as the query named it.
+  EXPLORE_SOURCE: "EXPLORE_SOURCE",
   // A caller of this service's public API: the token rows sharing one name.
   API_CLIENT: "API_CLIENT",
 };
@@ -18,6 +20,7 @@ export const auditActions = {
   CREATE_ROLE: "CREATE_ROLE",
   UPDATE_ROLE: "UPDATE_ROLE",
   VIEW_CASE_LIST: "VIEW_CASE_LIST",
+  VIEW_CASE_LIST_BY_TYPE: "VIEW_CASE_LIST_BY_TYPE",
   VIEW_CASE_TYPE_LIST: "VIEW_CASE_TYPE_LIST",
   VIEW_CASE: "VIEW_CASE",
   VIEW_CASE_TAB: "VIEW_CASE_TAB",
@@ -50,6 +53,8 @@ export const auditActions = {
   VIEW_CASE_DATA: "VIEW_CASE_DATA",
   // One page of one audited bucket, for the same operator.
   QUERY_BUCKET: "QUERY_BUCKET",
+  // Caseworking's part of one Explore query, for the same operator.
+  EXPLORE_QUERY: "EXPLORE_QUERY",
   // Storing one config version's workflow from S3, leaving the version's
   // record alone. Requested the same way a redrive is.
   FETCH_CONFIG_DEFINITION: "FETCH_CONFIG_DEFINITION",
@@ -92,6 +97,7 @@ const pmcCodesByAction = {
   [auditActions.CREATE_ROLE]: "0705", // account permission & privilege management
   [auditActions.UPDATE_ROLE]: "0705", // account permission & privilege management
   [auditActions.VIEW_CASE_LIST]: "0706", // any action an internal/external user or service can execute
+  [auditActions.VIEW_CASE_LIST_BY_TYPE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_TYPE_LIST]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_TAB]: "0706", // any action an internal/external user or service can execute
@@ -112,6 +118,7 @@ const pmcCodesByAction = {
   [auditActions.FIND_CASES]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_DATA]: "0706", // any action an internal/external user or service can execute
   [auditActions.QUERY_BUCKET]: "0706", // any action an internal/external user or service can execute
+  [auditActions.EXPLORE_QUERY]: "0706", // any action an internal/external user or service can execute
   [auditActions.FETCH_CONFIG_DEFINITION]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_API_CLIENT]: "0706", // any action an internal/external user or service can execute
   [auditActions.ISSUE_API_TOKEN]: "0705", // account permission & privilege management
