@@ -17,13 +17,16 @@ const functions = { count: 1, sum: 2, first: 2 };
 const segment = /^[a-zA-Z]\w*$/;
 const unsafe = new Set(["__proto__", "constructor", "prototype"]);
 const reference = /^@\.([a-zA-Z]\w*)(\.[a-zA-Z]\w*)*$/;
+// Platform components only. `conditional` may test one field of the row, so
+// a line can be left out when its field is empty.
 const allowedComponents = new Set([
   "text",
   "hint",
   "url",
   "status",
+  "paragraph",
   "container",
-  "key-value-list",
+  "conditional",
 ]);
 // Platform features that read beyond the built row are not available here.
 const forbiddenProps = [
@@ -31,7 +34,6 @@ const forbiddenProps = [
   "itemsRef",
   "contentRef",
   "templateRef",
-  "condition",
   "urlTemplate",
 ];
 
@@ -188,6 +190,9 @@ const checkComponent = (node, location) => {
   }
   const forbidden = forbiddenProps.find((prop) => prop in node);
   if (forbidden) invalid(location, `${forbidden} is not available here`);
+  if ("condition" in node && !reference.test(node.condition)) {
+    invalid(`${location}.condition`, "a condition must be one @. field");
+  }
   if (node.format !== undefined) {
     assertFormat(node.format, `${location}.format`);
   }

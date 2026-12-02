@@ -31,26 +31,48 @@
           "assignee": "@.assignee.name",
           "status": "@.status"
         },
-        "head": [{ "text": "Issue" }, { "text": "Who" }, { "text": "Status" }],
+        "head": [
+          {
+            "text": "Issue"
+          },
+          {
+            "text": "Who"
+          },
+          {
+            "text": "Status"
+          }
+        ],
         "rows": [
           {
             "component": "container",
             "items": [
-              { "component": "url", "text": "SBI @.sbi", "href": "@.href" },
+              {
+                "component": "url",
+                "text": "SBI @.sbi",
+                "href": "@.href"
+              },
               {
                 "component": "hint",
                 "text": "@.applications applications, @.openValue"
               }
             ]
           },
-          { "component": "text", "text": "@.assignee" },
+          {
+            "component": "text",
+            "text": "@.assignee"
+          },
           {
             "component": "status",
             "text": "@.status.text",
             "colour": "@.status.colour"
           }
         ],
-        "sort": [{ "field": "sbi", "order": "ascending" }]
+        "sort": [
+          {
+            "field": "sbi",
+            "order": "ascending"
+          }
+        ]
       },
       "issue": {
         "fields": {
@@ -67,35 +89,159 @@
           "status": "@.status"
         },
         "head": [
-          { "text": "Case ID" },
-          { "text": "Location" },
-          { "text": "Score (%)" },
-          { "text": "Grant value" },
-          { "text": "Items" },
-          { "text": "Date" },
-          { "text": "Status" }
+          {
+            "text": "Case ID"
+          },
+          {
+            "text": "Location"
+          },
+          {
+            "text": "Score (%)"
+          },
+          {
+            "text": "Grant value"
+          },
+          {
+            "text": "Items"
+          },
+          {
+            "text": "Date"
+          },
+          {
+            "text": "Status"
+          }
         ],
         "rows": [
-          { "component": "url", "text": "@.caseRef", "href": "@.href" },
           {
-            "component": "key-value-list",
-            "rows": [
-              { "label": "E", "text": "@.easting" },
-              { "label": "N", "text": "@.northing" }
-            ],
-            "emptyText": "-"
+            "component": "url",
+            "text": "@.caseRef",
+            "href": "@.href"
           },
-          { "component": "text", "text": "@.score", "format": "percentage" },
-          { "component": "text", "text": "@.value", "format": "pounds" },
           {
-            "component": "key-value-list",
-            "rows": [
-              { "label": "Reservoir", "text": "@.reservoir" },
-              { "label": "Storage tank", "text": "@.tank" },
-              { "label": "Pipework", "text": "@.pipework" },
-              { "label": "Water source", "text": "@.source" }
-            ],
-            "emptyText": "-"
+            "component": "container",
+            "items": [
+              {
+                "component": "paragraph",
+                "classes": "govuk-body govuk-!-margin-bottom-1",
+                "items": [
+                  {
+                    "component": "text",
+                    "text": "E: ",
+                    "classes": "govuk-!-font-weight-bold"
+                  },
+                  {
+                    "component": "text",
+                    "text": "@.easting"
+                  }
+                ]
+              },
+              {
+                "component": "paragraph",
+                "classes": "govuk-body govuk-!-margin-bottom-1",
+                "items": [
+                  {
+                    "component": "text",
+                    "text": "N: ",
+                    "classes": "govuk-!-font-weight-bold"
+                  },
+                  {
+                    "component": "text",
+                    "text": "@.northing"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "component": "text",
+            "text": "@.score",
+            "format": "percentage"
+          },
+          {
+            "component": "text",
+            "text": "@.value",
+            "format": "pounds"
+          },
+          {
+            "component": "container",
+            "items": [
+              {
+                "component": "conditional",
+                "condition": "@.reservoir",
+                "whenTrue": {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-margin-bottom-1",
+                  "items": [
+                    {
+                      "component": "text",
+                      "text": "Reservoir: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
+                      "component": "text",
+                      "text": "@.reservoir"
+                    }
+                  ]
+                }
+              },
+              {
+                "component": "conditional",
+                "condition": "@.tank",
+                "whenTrue": {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-margin-bottom-1",
+                  "items": [
+                    {
+                      "component": "text",
+                      "text": "Storage tank: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
+                      "component": "text",
+                      "text": "@.tank"
+                    }
+                  ]
+                }
+              },
+              {
+                "component": "conditional",
+                "condition": "@.pipework",
+                "whenTrue": {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-margin-bottom-1",
+                  "items": [
+                    {
+                      "component": "text",
+                      "text": "Pipework: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
+                      "component": "text",
+                      "text": "@.pipework"
+                    }
+                  ]
+                }
+              },
+              {
+                "component": "conditional",
+                "condition": "@.source",
+                "whenTrue": {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-margin-bottom-1",
+                  "items": [
+                    {
+                      "component": "text",
+                      "text": "Water source: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
+                      "component": "text",
+                      "text": "@.source"
+                    }
+                  ]
+                }
+              }
+            ]
           },
           {
             "component": "text",
@@ -108,7 +254,12 @@
             "colour": "@.status.colour"
           }
         ],
-        "sort": [{ "field": "submitted", "order": "ascending" }]
+        "sort": [
+          {
+            "field": "submitted",
+            "order": "ascending"
+          }
+        ]
       }
     }
   }

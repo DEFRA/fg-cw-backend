@@ -93,22 +93,6 @@ export const sortRows = (rows, table, tieBreak) =>
     return tieBreak(left).localeCompare(tieBreak(right));
   });
 
-// The one component the platform does not have: a key-value list drops the
-// rows with nothing to show.
-const tidy = (cell) => {
-  if (Array.isArray(cell)) return cell.map(tidy);
-  if (cell?.component === "key-value-list") {
-    return {
-      ...cell,
-      rows: cell.rows.filter((row) => String(row.text ?? "").trim() !== ""),
-    };
-  }
-  if (cell?.component === "container") {
-    return { ...cell, items: tidy(cell.items) };
-  }
-  return cell;
-};
-
 // The platform table component, filled from the already sorted rows.
 export const resolveTable = async (table, rows, { caption } = {}) => {
   const resolved = await resolveJSONPath({
@@ -123,6 +107,5 @@ export const resolveTable = async (table, rows, { caption } = {}) => {
   return {
     ...resolved,
     ...(caption && { caption, captionClasses: "govuk-visually-hidden" }),
-    rows: resolved.rows.map(tidy),
   };
 };

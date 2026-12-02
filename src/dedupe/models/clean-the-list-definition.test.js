@@ -121,6 +121,22 @@ describe("CleanTheListDefinition", () => {
       "unknown component case-status",
     ],
     [
+      "a component the platform does not have",
+      (c) => (c.issue.rows[4].component = "key-value-list"),
+      "unknown component key-value-list",
+    ],
+    [
+      "a condition that is not one field",
+      (c) =>
+        (c.issue.rows[4].items[0].condition = "jsonata:$exists(@.reservoir)"),
+      "a condition must be one @. field",
+    ],
+    [
+      "a condition on an undeclared field",
+      (c) => (c.issue.rows[4].items[0].condition = "@.missing"),
+      "unknown field @.missing",
+    ],
+    [
       "a nested data reference",
       (c) => (c.issue.rows[1].rowsRef = "$.payload.answers.parcels[*]"),
       "rowsRef is not available here",

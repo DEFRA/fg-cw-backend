@@ -45,6 +45,8 @@ describe("Clean the list against MongoDB", () => {
       cells: selectable ? cells.slice(1) : cells,
     }));
   };
+  const lineText = (paragraph) =>
+    paragraph.items.map((item) => item.text).join("");
   const textOf = (cell) =>
     cell.component === "container"
       ? cell.items.map((item) => item.text).join(" ")
@@ -165,14 +167,12 @@ describe("Clean the list against MongoDB", () => {
     expect(first[0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
     expect(first[2].text).toBe("82%");
     expect(first[3].text).toBe("£150,000");
-    expect(first[4]).toEqual({
-      component: "key-value-list",
-      rows: [
-        { label: "Reservoir", text: "Lined reservoir, 12,000 cubic metres" },
-        { label: "Water source", text: "River abstraction" },
-      ],
-      emptyText: "-",
-    });
+    // Platform components only: an empty item's conditional line is dropped.
+    expect(first[4].items.map(lineText)).toEqual([
+      "Reservoir: Lined reservoir, 12,000 cubic metres",
+      "Water source: River abstraction",
+    ]);
+    expect(first[1].items.map(lineText)).toEqual(["E: 412427", "N: 287572"]);
     expect(first[5].text).toBe("2 Nov 2026");
     expect(issue.table.rows[2][6]).toEqual({
       component: "status",
@@ -268,7 +268,7 @@ describe("Clean the list against MongoDB", () => {
     expect(issue.status.text).toBe("In progress");
     expect(issue.notice).toMatch(/new application/);
     expect(issue.table.rows).toHaveLength(3);
-    expect(issue.table.rows[2][4].rows).toEqual([]);
+    expect(issue.table.rows[2][4].items).toEqual([]);
     expect((await summary()).progress).toBe("0 of 3 issues completed.");
   });
 
