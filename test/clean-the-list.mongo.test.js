@@ -1,0 +1,354 @@
+import Hapi from "@hapi/hapi";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Position } from "../src/cases/models/position.js";
+import { findByCaseRefAndWorkflowCode } from "../src/cases/repositories/case.repository.js";
+import { db, mongoClient } from "../src/common/mongo-client.js";
+import { requestContext } from "../src/common/request-context.js";
+import { setAuditActor } from "../src/common/set-audit-actor.js";
+import { cleanTheListRoutes } from "../src/dedupe/routes/clean-the-list.routes.js";
+import { IdpRoles } from "../src/users/models/idp-roles.js";
+import { User } from "../src/users/models/user.js";
+import { save as saveUser } from "../src/users/repositories/user.repository.js";
+import {
+  CASE_TYPE,
+  PAGE_KEY,
+  seedCleanTheList,
+} from "./helpers/clean-the-list-seed.js";
+
+// Real routes, use cases and repositories against a disposable Mongo
+// database. Only authentication is replaced, with the seeded users.
+describe("Clean the list against MongoDB", () => {
+  let server;
+  let seed;
+  let actor;
+  const page = `/types/${CASE_TYPE}/pages/${PAGE_KEY}`;
+
+  const call = async (method, url, payload, status = 200) => {
+    const response = await server.inject({
+      method,
+      url,
+      ...(payload && { payload }),
+    });
+    expect(response.statusCode, response.payload).toBe(status);
+    return response.result;
+  };
+  const get = async (url, status) => (await call("GET", url, null, status)).data;
+  const summary = () => get(page);
+  const textOf = (cell) => cell.map((component) => component.text).join(" ");
+  const rowFor = async (sbi) =>
+    (await summary()).rows.find((row) => textOf(row.cells[0]).includes(sbi));
+  const issuePath = async (sbi) => {
+    const href = (await rowFor(sbi)).cells[0][0].href;
+    return `${page}/issues/${href.split("/issues/")[1]}`;
+  };
+  const act = async (sbi, action, payload = {}, status = 200) => {
+    const path = await issuePath(sbi);
+    const { version } = await get(path);
+    return call("POST", `${path}/${action}`, { version, ...payload }, status);
+  };
+
+  beforeAll(async () => {
+    await mongoClient.connect();
+    server = Hapi.server();
+    await server.register(requestContext);
+    server.auth.scheme("test-user", () => ({
+      authenticate: (_request, h) =>
+        h.authenticated({ credentials: { user: actor } }),
+    }));
+    server.auth.strategy("test-user", "test-user");
+    server.auth.default("test-user");
+    server.ext("onPostAuth", setAuditActor);
+    server.route(cleanTheListRoutes);
+  });
+
+  beforeEach(async () => {
+    await db.dropDatabase();
+    seed = await seedCleanTheList();
+    actor = seed.user;
+  });
+
+  afterAll(async () => {
+    await server?.stop();
+    await db.dropDatabase();
+    await mongoClient.close();
+  });
+
+  it("adds a Clean the list tab with the number of open issues", async () => {
+    const navigation = await get(`/types/${CASE_TYPE}/navigation`);
+
+    expect(navigation.items).toEqual([
+      {
+        id: "cases",
+        text: "Cases",
+        href: `/case-types/${CASE_TYPE}/cases`,
+        current: true,
+      },
+      {
+        id: PAGE_KEY,
+        text: "Clean the list",
+        href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
+        badge: { text: "3", label: "Issues not completed:" },
+        current: false,
+      },
+    ]);
+  });
+
+  it("lists one issue per SBI with more than one application", async () => {
+    const view = await summary();
+
+    expect(view.progress).toBe("0 of 3 issues completed.");
+    expect(view.head.map(({ text }) => text)).toEqual(["Issue", "Who", "Status"]);
+    expect(view.rows.map((row) => textOf(row.cells[0]))).toEqual([
+      "SBI 244666513 3 applications, £245,000",
+      "SBI 613048257 2 applications, £320,000",
+      "SBI 824231248 2 applications, £122,000",
+    ]);
+    expect(view.rows[0].cells[1]).toEqual([
+      { component: "text", text: "Not assigned" },
+    ]);
+    expect(view.rows[0].cells[2]).toEqual([
+      { component: "status", text: "Not started", colour: "blue" },
+    ]);
+    expect(view.rows[0].select.label).toBe("Select SBI 244666513");
+    expect(await db.collection("dedupe_issues").countDocuments()).toBe(0);
+  });
+
+  it("shows the configured columns for each application on an issue", async () => {
+    const issue = await get(await issuePath("244666513"));
+
+    expect(issue.heading).toBe("SBI 244666513");
+    expect(issue.name).toBe("Elmwood Land Co");
+    expect(issue.status.text).toBe("Not started");
+    expect(issue.head.map(({ text }) => text)).toEqual([
+      "Case ID",
+      "Location",
+      "Score (%)",
+      "Grant value",
+      "Items",
+      "Date",
+      "Status",
+    ]);
+    expect(issue.rows.map((cells) => cells[0][0].text)).toEqual([
+      "WM-300241",
+      "WM-300242",
+      "WM-300243",
+    ]);
+    const [first] = issue.rows;
+    expect(first[0][0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
+    expect(first[3][0].text).toBe("£150,000");
+    expect(first[4][0]).toEqual({
+      component: "key-value-list",
+      rows: [
+        { label: "Reservoir", text: "Lined reservoir, 12,000 cubic metres" },
+        { label: "Water source", text: "River abstraction" },
+      ],
+      emptyText: "-",
+    });
+    expect(first[5][0].text).toBe("2 Nov 2026");
+    expect(issue.rows[2][6][0]).toEqual({
+      component: "status",
+      text: "Rejected",
+      theme: "ERROR",
+    });
+    expect(issue.actions).toEqual([
+      { form: expect.stringMatching(/\/start$/), text: "Set to In progress" },
+    ]);
+  });
+
+  it("works an issue through contact and completion", async () => {
+    await act("244666513", "start");
+    const started = await get(await issuePath("244666513"));
+    expect(started.status.text).toBe("In progress");
+    expect(started.actions.map(({ text }) => text)).toEqual([
+      "Contact customer",
+      "Completed",
+    ]);
+
+    const missing = await act("244666513", "contact", { crmId: "" }, 400);
+    expect(missing.data.pageType).toBe("issue-contact");
+    expect(missing.data.crmId.errorMessage.text).toBe("Enter the CRM ID");
+
+    const contacted = await act("244666513", "contact", {
+      crmId: "CRM-1001",
+      note: "Asked which application to keep",
+    });
+    expect(contacted.redirect).toMatch(/\/issues\/[\w-]+$/);
+    for (const caseRef of ["WM-300241", "WM-300242", "WM-300243"]) {
+      const kase = await findByCaseRefAndWorkflowCode(caseRef, CASE_TYPE);
+      expect(kase.timeline[0].eventType).toBe("CUSTOMER_CONTACTED");
+      expect(kase.timeline[0].comment.text).toBe(
+        "CRM ID: CRM-1001\n\nAsked which application to keep",
+      );
+    }
+
+    const completed = await act("244666513", "complete");
+    expect(completed.redirect).toBe(`/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`);
+    expect((await summary()).progress).toBe("1 of 3 issues completed.");
+    expect(
+      (await get(`/types/${CASE_TYPE}/navigation`)).items[1].badge.text,
+    ).toBe("2");
+
+    await act("244666513", "reopen");
+    expect((await get(await issuePath("244666513"))).status.text).toBe(
+      "In progress",
+    );
+    const stored = await db.collection("dedupe_issues").findOne();
+    expect(stored.history.map(({ type }) => type)).toEqual([
+      "START",
+      "CONTACT",
+      "COMPLETE",
+      "REOPEN",
+    ]);
+  });
+
+  it("refuses a change made against an out of date issue", async () => {
+    const path = await issuePath("824231248");
+    await call("POST", `${path}/start`, { version: 0 });
+
+    const stale = await call("POST", `${path}/complete`, { version: 0 }, 409);
+
+    expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
+    expect(stale.data.status.text).toBe("In progress");
+  });
+
+  it("refuses an action the issue does not offer", async () => {
+    const refused = await act("824231248", "complete", {}, 400);
+
+    expect(refused.data.pageType).toBe("issue");
+    expect(refused.data.errorList).toHaveLength(1);
+  });
+
+  it("opens a completed issue again when a new application arrives", async () => {
+    await act("613048257", "start");
+    await act("613048257", "complete");
+    await seed.addCase({
+      caseRef: "WM-300250",
+      sbi: "613048257",
+      business: "Hill Top Estates",
+      value: 30000,
+      score: 60,
+      statusCode: "APPLICATION_RECEIVED",
+      items: {},
+      createdAt: "2026-11-20T10:00:00.000Z",
+    });
+
+    const issue = await get(await issuePath("613048257"));
+
+    expect(issue.status.text).toBe("In progress");
+    expect(issue.notice).toMatch(/new application/);
+    expect(issue.rows).toHaveLength(3);
+    expect(issue.rows[2][4][0].rows).toEqual([]);
+    expect((await summary()).progress).toBe("0 of 3 issues completed.");
+  });
+
+  it("keeps an issue when its duplicate is withdrawn, without counting its value", async () => {
+    await db
+      .collection("cases")
+      .updateOne(
+        { caseRef: "WM-300245" },
+        { $set: { currentStatus: "APPLICATION_WITHDRAWN" } },
+      );
+
+    expect(textOf((await rowFor("824231248")).cells[0])).toBe(
+      "SBI 824231248 2 applications, £60,000",
+    );
+  });
+
+  it("reassigns several issues at once", async () => {
+    const [alex] = seed.colleagues;
+    const tokens = (await summary()).rows
+      .slice(0, 2)
+      .map((row) => row.select.value);
+
+    const form = await get(
+      `${page}/assignments?issue=${tokens[0]}&issue=${tokens[1]}`,
+    );
+    expect(form.title).toBe("Assign issues");
+    expect(form.rows.map(({ issue }) => issue)).toEqual([
+      "SBI 244666513: Elmwood Land Co",
+      "SBI 613048257: Hill Top Estates",
+    ]);
+    expect(form.rows[0].remove.href).toBe(
+      `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}/assign?issue=${tokens[1]}`,
+    );
+
+    const none = await call(
+      "POST",
+      `${page}/assignments`,
+      { issues: tokens, assigneeId: "" },
+      400,
+    );
+    expect(none.data.assignee.errorMessage.text).toBe(
+      "Choose who to assign the issues to",
+    );
+
+    await call("POST", `${page}/assignments`, {
+      issues: tokens,
+      assigneeId: alex.id,
+    });
+    const who = (await summary()).rows.map((row) => row.cells[1][0].text);
+    expect(who).toEqual(["Alex Morgan", "Alex Morgan", "Not assigned"]);
+    expect((await get(`${page}/assignments?issue=${tokens[0]}`)).title).toBe(
+      "Reassign issue",
+    );
+  });
+
+  it("lets a read-only user see issues but not change them", async () => {
+    actor = User.createMock({
+      idpId: "1d9b3e5a-7c2f-4a6b-8e0d-000000000099",
+      name: "Read Only",
+      email: "read.only@example.com",
+      appRoles: {},
+      idpRoles: [IdpRoles.Read],
+    });
+    await saveUser(actor);
+    const path = await issuePath("244666513");
+
+    expect((await get(path)).actions).toEqual([]);
+    expect((await summary()).rows[0].select).toBeUndefined();
+    await call("POST", `${path}/start`, { version: 0 }, 403);
+  });
+
+  it("hides the tab from users without the page's roles", async () => {
+    await db.collection("workflows").updateOne(
+      { code: CASE_TYPE },
+      {
+        $set: {
+          [`pages.case-list.tabs.${PAGE_KEY}.requiredRoles`]: {
+            allOf: ["ROLE_CLEAN_THE_LIST"],
+            anyOf: [],
+          },
+        },
+      },
+    );
+
+    const navigation = await get(`/types/${CASE_TYPE}/navigation`);
+
+    expect(navigation.items.map(({ id }) => id)).toEqual(["cases"]);
+    await call("GET", page, null, 403);
+  });
+
+  it("answers 404 for an unknown issue or page", async () => {
+    await call("GET", `${page}/issues/bm90LWEta2V5`, null, 404);
+    await call("GET", `/types/${CASE_TYPE}/pages/other`, null, 404);
+  });
+
+  it("only groups cases in the configured stage", async () => {
+    await db.collection("cases").updateOne(
+      { caseRef: "WM-300247" },
+      {
+        $set: {
+          currentStage: new Position({
+            phaseCode: "PRE_AWARD",
+            stageCode: "REVIEW_OFFER",
+            statusCode: "AGREEMENT_DRAFTED",
+          }).stageCode,
+        },
+      },
+    );
+
+    const sbis = (await summary()).rows.map((row) => textOf(row.cells[0]));
+
+    expect(sbis.some((text) => text.includes("613048257"))).toBe(false);
+  });
+});

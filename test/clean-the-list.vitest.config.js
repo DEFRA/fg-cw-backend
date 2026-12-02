@@ -6,13 +6,13 @@ import base from "../vitest.config.js";
 export default defineConfig({
   test: {
     ...base.test,
-    include: ["test/dedupe.mongo.test.js"],
+    include: ["test/clean-the-list.mongo.test.js"],
     env: {
       ...base.test.env,
       MONGO_URI:
         process.env.SPIKE_MONGO_URI ??
         "mongodb://127.0.0.1:27017/?directConnection=true",
-      MONGO_DATABASE: `fgp1594-spike-tests-${randomUUID().slice(0, 8)}`,
+      MONGO_DATABASE: `fgp1594-clean-tests-${randomUUID().slice(0, 8)}`,
     },
   },
 });

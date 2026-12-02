@@ -63,7 +63,6 @@ const toCase = (doc) => {
   return new Case({
     _id: doc._id.toHexString(),
     caseRef: doc.caseRef,
-    dedupeAssessment: doc.dedupeAssessment,
     workflowCode: doc.workflowCode,
     payload: doc.payload,
     closed: doc.closed,
@@ -131,7 +130,7 @@ const caseWriteFilter = (kase) => ({
   ),
 });
 
-const assertCaseUpdated = async (kase, result) => {
+const assertCaseUpdated = async (kase, result, session) => {
   if (!result.acknowledged) {
     throw Boom.internal(
       `Case with caseRef "${kase.caseRef}" could not be updated, the operation was not acknowledged`,
@@ -142,7 +141,7 @@ const assertCaseUpdated = async (kase, result) => {
   }
   const exists = await db
     .collection(collection)
-    .findOne({ _id: kase.objectId }, { projection: { _id: 1 } });
+    .findOne({ _id: kase.objectId }, { projection: { _id: 1 }, session });
   if (!exists) {
     throw Boom.notFound(`Case with id "${kase._id}" not found`);
   }
@@ -161,18 +160,21 @@ export const updateSupplementaryData = async (kase) => {
   kase.clearSupplementaryDataUpdates();
 };
 
-export const update = async (kase) => {
+export const update = async (kase, session) => {
   const { _id, refs, supplementaryData, ...caseDocument } = new CaseDocument(
     kase,
   );
 
-  const result = await db
-    .collection(collection)
-    .updateOne(caseWriteFilter(kase), {
+  const result = await db.collection(collection).updateOne(
+    caseWriteFilter(kase),
+    {
       $set: { ...caseDocument, ...supplementaryDataFields(kase) },
       $addToSet: { refs: { $each: refs } },
-    });
-  await assertCaseUpdated(kase, result);
+    },
+    // Clean the list records a contact on several cases in one transaction.
+    ...(session ? [{ session }] : []),
+  );
+  await assertCaseUpdated(kase, result, session);
   kase.clearSupplementaryDataUpdates();
   return kase;
 };

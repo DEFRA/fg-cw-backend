@@ -122,6 +122,14 @@ export class TimelineEvent {
     });
   }
 
+  static createCustomerContacted({ text, createdBy }) {
+    return TimelineEvent.create({
+      eventType: EventEnums.eventTypes.CUSTOMER_CONTACTED,
+      text,
+      createdBy,
+    });
+  }
+
   static createTaskChanged({ completed, data, text, createdBy, workflow }) {
     const eventType = completed
       ? EventEnums.eventTypes.TASK_COMPLETED

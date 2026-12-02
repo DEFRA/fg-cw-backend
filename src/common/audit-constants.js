@@ -11,6 +11,8 @@ export const auditEntities = {
   EXPLORE_SOURCE: "EXPLORE_SOURCE",
   // A caller of this service's public API: the token rows sharing one name.
   API_CLIENT: "API_CLIENT",
+  // One Clean the list issue: the applications sharing a grouping key.
+  DEDUPE_ISSUE: "DEDUPE_ISSUE",
 };
 
 export const auditActions = {
@@ -22,6 +24,9 @@ export const auditActions = {
   VIEW_CASE_LIST: "VIEW_CASE_LIST",
   VIEW_CASE_LIST_BY_TYPE: "VIEW_CASE_LIST_BY_TYPE",
   VIEW_CASE_TYPE_LIST: "VIEW_CASE_TYPE_LIST",
+  VIEW_DEDUPE_ISSUES: "VIEW_DEDUPE_ISSUES",
+  VIEW_DEDUPE_ISSUE: "VIEW_DEDUPE_ISSUE",
+  UPDATE_DEDUPE_ISSUE: "UPDATE_DEDUPE_ISSUE",
   VIEW_CASE: "VIEW_CASE",
   VIEW_CASE_TAB: "VIEW_CASE_TAB",
   VIEW_LANDING_PAGE: "VIEW_LANDING_PAGE",
@@ -33,7 +38,6 @@ export const auditActions = {
   PERFORM_PAGE_ACTION: "PERFORM_PAGE_ACTION",
   ADD_NOTE_TO_CASE: "ADD_NOTE_TO_CASE",
   ASSIGN_USER_TO_CASE: "ASSIGN_USER_TO_CASE",
-  SAVE_CASE_GROUP: "SAVE_CASE_GROUP",
   // Workflows posted directly, before config versions. Stored audit rows
   // carry it.
   CREATE_WORKFLOW: "CREATE_WORKFLOW",
@@ -99,6 +103,9 @@ const pmcCodesByAction = {
   [auditActions.VIEW_CASE_LIST]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_LIST_BY_TYPE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_TYPE_LIST]: "0706", // any action an internal/external user or service can execute
+  [auditActions.VIEW_DEDUPE_ISSUES]: "0706", // any action an internal/external user or service can execute
+  [auditActions.VIEW_DEDUPE_ISSUE]: "0706", // any action an internal/external user or service can execute
+  [auditActions.UPDATE_DEDUPE_ISSUE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_TAB]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_LANDING_PAGE]: "0706", // any action an internal/external user or service can execute
@@ -110,7 +117,6 @@ const pmcCodesByAction = {
   [auditActions.PERFORM_PAGE_ACTION]: "0706", // any action an internal/external user or service can execute
   [auditActions.ADD_NOTE_TO_CASE]: "0706", // any action an internal/external user or service can execute
   [auditActions.ASSIGN_USER_TO_CASE]: "0706", // any action an internal/external user or service can execute
-  [auditActions.SAVE_CASE_GROUP]: "0706",
   [auditActions.CREATE_WORKFLOW]: "0706", // any action an internal/external user or service can execute
   [auditActions.REDRIVE_EVENT]: "0706", // any action an internal/external user or service can execute
   [auditActions.PURGE_EVENT]: "0706", // any action an internal/external user or service can execute

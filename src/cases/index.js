@@ -23,7 +23,6 @@ import { findCaseByIdTabIdRoute } from "./routes/find-case-by-id-tab-id.route.js
 import { findCaseByIdRoute } from "./routes/find-case-by-id.route.js";
 import { findCasesByTypeRoute } from "./routes/find-cases-by-type.route.js";
 import { findCasesRoute } from "./routes/find-cases.route.js";
-import { dedupePageRoutes } from "./routes/dedupe-page.route.js";
 import { countDeadLetters as countInboxDeadLetters } from "./repositories/inbox.repository.js";
 import { countDeadLetters as countOutboxDeadLetters } from "./repositories/outbox.repository.js";
 import { findCaseTypesRoute } from "./routes/find-case-types.route.js";
@@ -93,7 +92,6 @@ export const cases = {
     });
 
     server.route([
-      ...dedupePageRoutes,
       findCasesRoute,
       findCasesByTypeRoute,
       findCaseTypesRoute,

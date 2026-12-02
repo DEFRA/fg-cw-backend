@@ -1,5 +1,5 @@
 import Joi from "joi";
-import { caseListSchema } from "./dedupe-page.schema.js";
+import { caseListPagesSchema } from "../../dedupe/schemas/clean-the-list-page.schema.js";
 import { requiredRolesSchema } from "./requiredRoles.schema.js";
 import { Phase } from "./task.schema.js";
 
@@ -88,7 +88,7 @@ const WorkflowData = Joi.object({
     .optional()
     .label("version"),
   pages: Joi.object({
-    "case-list": caseListSchema,
+    "case-list": caseListPagesSchema,
     cases: Joi.object({
       details: caseSchema.required(),
     }),

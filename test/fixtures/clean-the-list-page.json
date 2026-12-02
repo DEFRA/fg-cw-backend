@@ -1,0 +1,145 @@
+{
+  "title": "Clean the list",
+  "page-type": {
+    "type": "clean-the-list",
+    "configuration": {
+      "scope": {
+        "phase": "PRE_AWARD",
+        "stage": "REVIEW_APPLICATION",
+        "closedStatuses": [
+          "APPLICATION_REJECTED",
+          "APPLICATION_WITHDRAWN",
+          "WITHDRAWAL_REQUESTED"
+        ]
+      },
+      "groupBy": [
+        {
+          "name": "sbi",
+          "label": "SBI",
+          "value": "$case.payload.identifiers.sbi"
+        }
+      ],
+      "issueName": "function:first(@.cases, '$case.payload.answers.applicant.business.name')",
+      "summary": {
+        "columns": [
+          {
+            "id": "issue",
+            "heading": "Issue",
+            "data": {
+              "sbi": "$issue.key.sbi",
+              "applications": "function:count(@.cases)",
+              "openValue": {
+                "value": "function:sum(@.openCases, '$case.payload.answers.totalGrantValue')",
+                "format": "currency"
+              }
+            },
+            "components": [
+              { "component": "url", "text": "SBI @.sbi", "href": "@.href" },
+              {
+                "component": "hint",
+                "text": "@.applications applications, @.openValue"
+              }
+            ]
+          },
+          {
+            "id": "who",
+            "heading": "Who",
+            "data": { "name": "$issue.assignee.name" },
+            "components": [{ "component": "text", "text": "@.name" }]
+          },
+          {
+            "id": "status",
+            "heading": "Status",
+            "data": { "status": "$issue.status" },
+            "components": [{ "component": "issue-status", "text": "@.status" }]
+          }
+        ],
+        "sort": [{ "value": "@.issue.sbi", "order": "ascending" }]
+      },
+      "issue": {
+        "columns": [
+          {
+            "id": "case",
+            "heading": "Case ID",
+            "data": { "caseRef": "$case.caseRef" },
+            "components": [
+              { "component": "url", "text": "@.caseRef", "href": "@.href" }
+            ]
+          },
+          {
+            "id": "location",
+            "heading": "Location",
+            "data": {
+              "easting": "$case.payload.answers.project.location.easting",
+              "northing": "$case.payload.answers.project.location.northing"
+            },
+            "components": [
+              {
+                "component": "key-value-list",
+                "rows": [
+                  { "label": "E", "text": "@.easting" },
+                  { "label": "N", "text": "@.northing" }
+                ],
+                "emptyText": "-"
+              }
+            ]
+          },
+          {
+            "id": "score",
+            "heading": "Score (%)",
+            "data": { "score": "$case.payload.answers.score" },
+            "components": [{ "component": "text", "text": "@.score%" }]
+          },
+          {
+            "id": "value",
+            "heading": "Grant value",
+            "data": {
+              "value": {
+                "value": "$case.payload.answers.totalGrantValue",
+                "format": "currency"
+              }
+            },
+            "components": [{ "component": "text", "text": "@.value" }]
+          },
+          {
+            "id": "items",
+            "heading": "Items",
+            "data": {
+              "reservoir": "$case.payload.answers.project.items.reservoir",
+              "tank": "$case.payload.answers.project.items.storageTank",
+              "pipework": "$case.payload.answers.project.items.pipework",
+              "source": "$case.payload.answers.project.items.waterSource"
+            },
+            "components": [
+              {
+                "component": "key-value-list",
+                "rows": [
+                  { "label": "Reservoir", "text": "@.reservoir" },
+                  { "label": "Storage tank", "text": "@.tank" },
+                  { "label": "Pipework", "text": "@.pipework" },
+                  { "label": "Water source", "text": "@.source" }
+                ],
+                "emptyText": "-"
+              }
+            ]
+          },
+          {
+            "id": "date",
+            "heading": "Date",
+            "data": {
+              "submitted": { "value": "$case.createdAt", "format": "date" }
+            },
+            "components": [{ "component": "text", "text": "@.submitted" }]
+          },
+          {
+            "id": "status",
+            "heading": "Status",
+            "data": { "status": "$case.status" },
+            "components": [{ "component": "case-status", "text": "@.status" }]
+          }
+        ],
+        "sort": [{ "value": "@.date.submitted", "order": "ascending" }]
+      }
+    }
+  }
+}

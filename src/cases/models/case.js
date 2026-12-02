@@ -2,10 +2,6 @@ import Boom from "@hapi/boom";
 import { ObjectId } from "mongodb";
 import { logger } from "../../common/logger.js";
 import { CasePhase } from "./case-phase.js";
-import {
-  normaliseDedupeAssessment,
-  sameAssessment,
-} from "./dedupe-assessment.js";
 import { CaseStage } from "./case-stage.js";
 import { CaseTaskGroup } from "./case-task-group.js";
 import { CaseTask } from "./case-task.js";
@@ -37,7 +33,6 @@ export class Case {
     this.phases = props.phases;
     this.comments = comments;
     this.timeline = timeline;
-    this.dedupeAssessment = props.dedupeAssessment ?? null;
     this.supplementaryData = new SupplementaryData(
       props.supplementaryData || {},
     );
@@ -59,31 +54,6 @@ export class Case {
       text,
       createdBy,
     });
-  }
-
-  // eslint-disable-next-line complexity -- Record a nullable assessment and its audit metadata together.
-  recordDedupeAssessment({ assessment, createdBy }) {
-    const decision = normaliseDedupeAssessment(assessment, this.caseRef);
-    if (sameAssessment(this.dedupeAssessment, decision)) return null;
-    const oldAssessment = this.dedupeAssessment;
-    const now = new Date().toISOString();
-    this.dedupeAssessment =
-      decision === null
-        ? null
-        : {
-            ...decision,
-            setBy: createdBy,
-            setAt: now,
-            version: (oldAssessment?.version ?? 0) + 1,
-          };
-    const event = new TimelineEvent({
-      eventType: EventEnums.eventTypes.CASE_LABEL_CHANGED,
-      createdBy,
-      createdAt: now,
-      data: { oldAssessment, newAssessment: this.dedupeAssessment },
-    });
-    this.timeline.unshift(event);
-    return event;
   }
 
   hasPhase(phaseCode) {
@@ -179,6 +149,14 @@ export class Case {
     });
     this.#addTimelineEvent(timelineEvent);
     return timelineEvent.comment;
+  }
+
+  // The contact itself happened in the CRM; this keeps a pointer to it on
+  // the case, where the caseworker deciding the application will look.
+  recordCustomerContact({ text, createdBy }) {
+    this.#addTimelineEvent(
+      TimelineEvent.createCustomerContacted({ text, createdBy }),
+    );
   }
 
   addExternalActionTimelineEvent({ actionName, createdBy }) {
