@@ -52,7 +52,6 @@ describe("editOutboxEventPayloadUseCase", () => {
       ID,
       expect.objectContaining({
         revision: 1,
-        original: STORED,
         session: SESSION,
       }),
     );

@@ -1,7 +1,7 @@
 import { MongoClient, ObjectId } from "mongodb";
 import { env } from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { anAttemptHistory } from "../fixtures/attempt-history.js";
+import { anAttempt } from "../fixtures/event-history.js";
 import {
   redriveInboxEvent,
   redriveOutboxEvent,
@@ -23,7 +23,7 @@ const bodyOf = (error) => {
 };
 
 const aHistory = () =>
-  anAttemptHistory({ length: MAX_RETRIES, message: "boom" });
+  Array.from({ length: MAX_RETRIES }, () => anAttempt("boom"));
 
 const aDeadInboxDoc = (overrides = {}) => ({
   _id: new ObjectId(),
@@ -35,15 +35,9 @@ const aDeadInboxDoc = (overrides = {}) => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   eventTime: "2026-06-16T10:00:00.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
+  lastError: { name: "TypeError", message: "boom" },
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
   ...overrides,
@@ -56,11 +50,9 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   lastError: null,
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-2", type: "cloud.defra.prd.fg-cw-backend.x", data: {} },
   ...overrides,
@@ -156,7 +148,7 @@ describe("POST /actuators/events/inbox/{id}/redrive", () => {
   });
 
   it("resets the attempt counter and releases the claim in the database", async () => {
-    const doc = aDeadInboxDoc({ claimedBy: "stale", claimedAt: new Date() });
+    const doc = aDeadInboxDoc({ claimedBy: "stale" });
     await inbox.insertOne(doc);
 
     const stored = await writtenBy(inbox, doc._id, () =>
@@ -165,12 +157,11 @@ describe("POST /actuators/events/inbox/{id}/redrive", () => {
 
     expect(stored.completionAttempts).toBe(0);
     expect(stored.claimedBy).toBeNull();
-    expect(stored.claimedAt).toBeNull();
     expect(stored.claimExpiresAt).toBeNull();
   });
 
-  it("clears the attempt history with the counter in the database", async () => {
-    const doc = aDeadInboxDoc({ attemptHistory: aHistory() });
+  it("keeps the attempts before it and appends the redrive in the database", async () => {
+    const doc = aDeadInboxDoc({ history: aHistory() });
     await inbox.insertOne(doc);
 
     const stored = await writtenBy(inbox, doc._id, () =>
@@ -178,11 +169,14 @@ describe("POST /actuators/events/inbox/{id}/redrive", () => {
     );
 
     expect(stored.completionAttempts).toBe(0);
-    expect(stored.attemptHistory).toEqual([]);
+    expect(stored.history).toEqual([
+      ...aHistory(),
+      { kind: "redriven", at: expect.any(String), by: null },
+    ]);
     expect(stored.lastError.message).toBe("boom");
   });
 
-  it("keeps lastError and lastResubmissionDate", async () => {
+  it("keeps lastError", async () => {
     const doc = aDeadInboxDoc();
     await inbox.insertOne(doc);
 
@@ -191,7 +185,6 @@ describe("POST /actuators/events/inbox/{id}/redrive", () => {
     );
 
     expect(stored.lastError.name).toBe("TypeError");
-    expect(stored.lastResubmissionDate).toBe("2026-06-16T10:05:00.000Z");
   });
 
   it("keeps the error key of the error it recorded, and counts an edit revision", async () => {
@@ -288,8 +281,8 @@ describe("POST /actuators/events/outbox/{id}/redrive", () => {
     expect(stored.payloadRevision).toBe(1);
   });
 
-  it("clears the attempt history with the counter in the database", async () => {
-    const doc = aDeadOutboxDoc({ attemptHistory: aHistory() });
+  it("keeps the attempts before it and appends the redrive in the database", async () => {
+    const doc = aDeadOutboxDoc({ history: aHistory() });
     await outbox.insertOne(doc);
 
     const stored = await writtenBy(outbox, doc._id, () =>
@@ -297,7 +290,10 @@ describe("POST /actuators/events/outbox/{id}/redrive", () => {
     );
 
     expect(stored.completionAttempts).toBe(0);
-    expect(stored.attemptHistory).toEqual([]);
+    expect(stored.history).toEqual([
+      ...aHistory(),
+      { kind: "redriven", at: expect.any(String), by: null },
+    ]);
   });
 
   it("409s with the current status when the row is not DEAD_LETTER", async () => {

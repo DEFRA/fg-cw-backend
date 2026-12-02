@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { config } from "../../common/config.js";
 import { db } from "../../common/mongo-client.js";
-import { STAMPED_FIELDS } from "../../events/stamps.js";
+import { append, TERMINAL_STATUSES } from "../../events/event-history.js";
 import { Inbox, InboxStatus } from "../models/inbox.js";
 import {
   claimEvents,
@@ -12,7 +12,6 @@ import {
   findByMessageId,
   findDetailById,
   findNextMessage,
-  insertMany,
   insertOne,
   processExpiredEvents,
   redriveById,
@@ -45,7 +44,7 @@ describe("inbox.repository", () => {
 
   it("should find next message excluding locked segregationRefs", async () => {
     const lockIds = ["ref-1", "ref-2"];
-    const mockDoc = { _id: "1" };
+    const mockDoc = { segregationRef: "ref-3" };
     const findOne = vi.fn().mockResolvedValue(mockDoc);
 
     db.collection.mockReturnValue({ findOne });
@@ -61,7 +60,10 @@ describe("inbox.repository", () => {
         },
         segregationRef: { $nin: lockIds },
       },
-      { sort: { eventTime: 1 } },
+      {
+        sort: { eventTime: 1 },
+        projection: { _id: 0, segregationRef: 1 },
+      },
     );
     expect(result).toBe(mockDoc);
   });
@@ -94,23 +96,13 @@ describe("inbox.repository", () => {
     const findOneAndUpdate = vi.fn().mockResolvedValue(null);
     db.collection.mockReturnValue({ findOneAndUpdate });
 
-    await claimEvents(randomUUID(), "ref-1", 1);
+    await claimEvents(randomUUID(), "ref-1");
 
     expect(findOneAndUpdate.mock.calls[0][2]).toEqual({
       sort: { eventTime: 1 },
       returnDocument: "after",
+      projection: { history: 0, lastError: 0 },
     });
-  });
-
-  it("should insert many", async () => {
-    const insertMany = vi.fn().mockResolvedValueOnce({ modifiedCount: 1 });
-    db.collection.mockReturnValue({ insertMany });
-
-    const events = [Inbox.createMock(), Inbox.createMock()];
-
-    const mockSession = vi.fn();
-    await insertMany(events, mockSession);
-    expect(insertMany).toHaveBeenCalledWith(events, mockSession);
   });
 
   it("should process expired events", async () => {
@@ -127,11 +119,7 @@ describe("inbox.repository", () => {
           $lt: expect.any(Date),
         },
         status: {
-          $nin: [
-            InboxStatus.DEAD_LETTER,
-            InboxStatus.COMPLETED,
-            InboxStatus.PURGED,
-          ],
+          $nin: TERMINAL_STATUSES,
         },
       },
       {
@@ -140,25 +128,20 @@ describe("inbox.repository", () => {
           lastError: {
             name: "ClaimExpired",
             message: "claim expired before completion",
-            at: expect.any(String),
           },
           errorKey: "ClaimExpired: claim expired before completion",
-          claimedAt: null,
+          completionDate: null,
           claimedBy: null,
           claimExpiresAt: null,
         },
         $inc: { completionAttempts: 1 },
         $push: {
-          attemptHistory: {
-            $each: [
-              {
-                at: expect.any(String),
-                name: "ClaimExpired",
-                message: "claim expired before completion",
-                stack: null,
-              },
-            ],
-            $slice: -10,
+          history: {
+            kind: "attempt",
+            at: expect.any(String),
+            name: "ClaimExpired",
+            message: "claim expired before completion",
+            stack: null,
           },
         },
       },
@@ -177,11 +160,7 @@ describe("inbox.repository", () => {
           $gte: parseInt(config.get("inbox.inboxMaxRetries")),
         },
         status: {
-          $nin: [
-            InboxStatus.DEAD_LETTER,
-            InboxStatus.COMPLETED,
-            InboxStatus.PURGED,
-          ],
+          $nin: TERMINAL_STATUSES,
         },
       },
       [
@@ -189,7 +168,7 @@ describe("inbox.repository", () => {
           $set: {
             status: InboxStatus.DEAD_LETTER,
             errorKey: { $ifNull: ["$errorKey", "No error recorded"] },
-            claimedAt: null,
+            history: append({ kind: "dead-lettered", at: expect.any(String) }),
             claimExpiresAt: null,
             claimedBy: null,
           },
@@ -211,7 +190,6 @@ describe("inbox.repository", () => {
       {
         $set: {
           status: InboxStatus.PUBLISHED,
-          claimedAt: null,
           claimExpiresAt: null,
           claimedBy: null,
         },
@@ -232,38 +210,10 @@ describe("inbox.repository", () => {
       {
         $set: {
           status: InboxStatus.RESUBMITTED,
-          claimedAt: null,
           claimExpiresAt: null,
           claimedBy: null,
         },
       },
-    );
-  });
-
-  it("should insertMany", async () => {
-    const insertManySpy = vi.fn();
-    db.collection.mockReturnValue({ insertMany: insertManySpy });
-    const session = {};
-
-    const events = [
-      Inbox.createMock({
-        event: {
-          some_data_bar: "foo",
-        },
-      }),
-    ];
-
-    await insertMany(events, session);
-
-    expect(insertManySpy).toHaveBeenLastCalledWith(
-      [
-        expect.objectContaining({
-          event: {
-            some_data_bar: "foo",
-          },
-        }),
-      ],
-      { session },
     );
   });
 
@@ -297,20 +247,33 @@ describe("inbox.repository", () => {
   it("should update a document", async () => {
     const id = randomUUID();
     const inbox = Inbox.createMock({ _id: id });
-    vi.spyOn(inbox, "toDocument").mockReturnValue({
-      _id: id,
-      someOtherValue: "foo",
-    });
-    const updateOneMock = vi.fn();
-    db.collection.mockReturnValue({ updateOne: updateOneMock });
+    const updateOne = vi.fn();
+    db.collection.mockReturnValue({ updateOne });
 
-    await update(inbox);
+    inbox.markAsComplete();
+    await update(inbox, "claim");
 
-    expect(inbox.toDocument).toHaveBeenCalled();
-    expect(updateOneMock).toHaveBeenCalledWith(
-      { _id: id },
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: id, claimedBy: "claim" },
+      { $set: inbox.save.state },
+    );
+  });
+
+  it("should update a failed document with its attempt", async () => {
+    const id = randomUUID();
+    const inbox = Inbox.createMock({ _id: id });
+    const updateOne = vi.fn();
+    db.collection.mockReturnValue({ updateOne });
+
+    inbox.markAsFailed(new Error("boom"));
+    await update(inbox, "claim");
+
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: id, claimedBy: "claim" },
       {
-        $set: expect.objectContaining({ someOtherValue: "foo" }),
+        $set: inbox.save.state,
+        $push: { history: { $each: inbox.save.entries } },
+        $inc: { completionAttempts: 1 },
       },
     );
   });
@@ -318,60 +281,6 @@ describe("inbox.repository", () => {
 
 // Only the inbox's own wiring: the shared queries are tested once, in
 // actuator-box.repository.test.js.
-// An edit's fields are in no model, so the poller's `$set` never names them
-// and a handler finishing on an edited row cannot erase the edit.
-describe("inbox.repository update and an edited row", () => {
-  it("leaves lastEdit, originalPayload and payloadRevision alone", async () => {
-    const updateOne = vi.fn();
-    db.collection.mockReturnValue({ updateOne });
-
-    const inbox = Inbox.fromDocument({
-      _id: new ObjectId(),
-      source: "GAS",
-      type: "t",
-      segregationRef: "ref",
-      status: InboxStatus.COMPLETED,
-      event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
-      lastEdit: { at: "2026-06-16T11:00:00.000Z", by: "ada", note: "why" },
-      originalPayload: { id: "evt-1", data: { amount: "12" } },
-      payloadRevision: 2,
-    });
-
-    await update(inbox, "claim");
-
-    const [, { $set }] = updateOne.mock.calls.at(-1);
-
-    expect($set).not.toHaveProperty("lastEdit");
-    expect($set).not.toHaveProperty("originalPayload");
-    expect($set).not.toHaveProperty("payloadRevision");
-  });
-
-  it("sends no stamped field", async () => {
-    const updateOne = vi.fn();
-    db.collection.mockReturnValue({ updateOne });
-
-    const inbox = Inbox.fromDocument({
-      _id: new ObjectId(),
-      source: "GAS",
-      type: "t",
-      segregationRef: "ref",
-      status: InboxStatus.COMPLETED,
-      event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
-      eventType: "case.status.updated",
-      refs: ["ref:abc-123"],
-    });
-
-    await update(inbox, "claim");
-
-    const [, { $set }] = updateOne.mock.calls.at(-1);
-
-    expect(Object.keys($set)).toContain("status");
-    expect(
-      Object.keys($set).filter((key) => STAMPED_FIELDS.includes(key)),
-    ).toEqual([]);
-  });
-});
-
 describe("inbox.repository actuator wiring", () => {
   const ID = "665f1c2e9a1b2c3d4e5f6a7b";
 
@@ -386,9 +295,8 @@ describe("inbox.repository actuator wiring", () => {
     traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
     eventTime: "2026-06-16T09:59:00.000Z",
     publicationDate: "2026-06-16T10:00:00.000Z",
-    lastResubmissionDate: "2026-06-16T10:05:00.000Z",
     completionDate: null,
-    lastError: { name: "TypeError", message: "boom", at: null },
+    lastError: { name: "TypeError", message: "boom" },
     event: { id: "evt-1" },
     ...overrides,
   });
@@ -407,7 +315,7 @@ describe("inbox.repository actuator wiring", () => {
     const updateOne = vi.fn().mockResolvedValue({ matchedCount: 1 });
     db.collection.mockReturnValue({ updateOne });
 
-    expect(await redriveById(ID)).toBe(true);
+    expect(await redriveById(ID, { by: null })).toBe(true);
     expect(updateOne.mock.calls[0][1][0].$set.status).toBe(
       InboxStatus.RESUBMITTED,
     );
@@ -428,10 +336,10 @@ describe("inbox.repository editPayloadById", () => {
       revision: 1,
     });
 
-    const [, { $set }] = updateOne.mock.calls.at(-1);
+    const [, [{ $set }]] = updateOne.mock.calls.at(-1);
 
-    expect($set.type).toBe("t.new");
-    expect($set.eventTime).toBe("2026-06-17T09:00:00.000Z");
+    expect($set.type).toEqual({ $literal: "t.new" });
+    expect($set.eventTime).toEqual({ $literal: "2026-06-17T09:00:00.000Z" });
   });
 
   it("clears them when the new envelope has none", async () => {
@@ -443,8 +351,11 @@ describe("inbox.repository editPayloadById", () => {
       revision: 1,
     });
 
-    const [, { $set }] = updateOne.mock.calls.at(-1);
+    const [, [{ $set }]] = updateOne.mock.calls.at(-1);
 
-    expect($set).toMatchObject({ type: null, eventTime: null });
+    expect($set).toMatchObject({
+      type: { $literal: null },
+      eventTime: { $literal: null },
+    });
   });
 });

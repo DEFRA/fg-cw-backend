@@ -60,11 +60,12 @@ const createEvent = {
       _id: id,
       messageId: `message-${id}`,
       segregationRef: REF,
-      publicationDate,
       event: { time: publicationDate.toISOString() },
-    }),
-  OUTBOX: (id, publicationDate) =>
-    Outbox.createMock({ _id: id, segregationRef: REF, publicationDate }),
+    }).toDocument(),
+  OUTBOX: (id, publicationDate) => ({
+    ...Outbox.createMock({ _id: id, segregationRef: REF }).toDocument(),
+    publicationDate,
+  }),
 };
 
 describe.each([

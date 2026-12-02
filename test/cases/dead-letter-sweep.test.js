@@ -73,9 +73,7 @@ const anInboxRow = (status, completionAttempts) => ({
   completionAttempts,
   completionDate: status === "COMPLETED" ? "2026-06-16T10:05:00.000Z" : null,
   eventTime: "2026-06-16T10:00:00.000Z",
-  attemptHistory: [],
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
 });
@@ -88,9 +86,7 @@ const anOutboxRow = (status, completionAttempts) => ({
   completionAttempts,
   completionDate: status === "COMPLETED" ? "2026-06-16T10:05:00.000Z" : null,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  attemptHistory: [],
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
 });

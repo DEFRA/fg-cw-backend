@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { config } from "../common/config.js";
 import {
   OTHER,
@@ -8,18 +8,17 @@ import {
   purgeConflict,
   purgeUpdate,
 } from "./event-purge.js";
-import {
-  DEAD_LETTER,
-  REDRIVABLE_STATUSES,
-  redriveConflict,
-} from "./event-redrive.js";
+import { append, DEAD_LETTER } from "./event-history.js";
+import { REDRIVABLE_STATUSES, redriveConflict } from "./event-redrive.js";
+import { nextRevision } from "./payload-revision.js";
 
 const ID = "665f1c2e9a1b2c3d4e5f6a7b";
-const NOW = new Date("2026-06-16T10:00:00.000Z");
+const AT = "2026-06-16T10:00:00.000Z";
 const RETENTION_DAYS = config.get("events.retentionDays");
 const DAY_MS = 86_400_000;
 
 const aPurge = (overrides = {}) => ({
+  at: AT,
   by: "ada",
   reasonCode: "BROKEN_PAYLOAD",
   note: "the payload has no caseRef",
@@ -46,95 +45,29 @@ describe("purge reason codes", () => {
 });
 
 describe("purgeUpdate", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("leaves the row PURGED", () => {
-    expect(purgeUpdate(aPurge()).$set.status).toBe(PURGED);
-  });
-
-  it("records who purged it, why, and when", () => {
-    expect(purgeUpdate(aPurge()).$set.lastPurge).toEqual({
-      at: NOW.toISOString(),
-      by: "ada",
-      reasonCode: "BROKEN_PAYLOAD",
-      note: "the payload has no caseRef",
-    });
-  });
-
-  it("stores the purge time as an ISO string", () => {
-    expect(typeof purgeUpdate(aPurge()).$set.lastPurge.at).toBe("string");
-  });
-
-  it("stores an absent note as null, so every purged row has one shape", () => {
-    expect(purgeUpdate(aPurge({ note: undefined })).$set.lastPurge.note).toBe(
-      null,
-    );
-  });
-
-  it("stores an unattributed purge as a null operator", () => {
-    expect(purgeUpdate(aPurge({ by: undefined })).$set.lastPurge.by).toBeNull();
-    expect(JSON.stringify(purgeUpdate(aPurge({ by: null })))).not.toContain(
-      "System",
-    );
-  });
-
-  it("gives the row a deletion date one retention period out", () => {
-    expect(purgeUpdate(aPurge()).$set.expireAt).toEqual(
-      new Date(NOW.getTime() + RETENTION_DAYS * DAY_MS),
-    );
+  // Purging is not redaction: the payload is what makes a redrive possible.
+  it("touches nothing but the status, the deadline, the revision and the history", () => {
+    expect(purgeUpdate(aPurge())).toEqual([
+      {
+        $set: {
+          status: PURGED,
+          expireAt: new Date(Date.parse(AT) + RETENTION_DAYS * DAY_MS),
+          payloadRevision: nextRevision,
+          history: append({
+            kind: "purged",
+            at: AT,
+            by: "ada",
+            reasonCode: "BROKEN_PAYLOAD",
+            note: "the payload has no caseRef",
+          }),
+        },
+      },
+    ]);
   });
 
   // A TTL index silently ignores anything else, so a string is never deleted.
   it("writes the deletion date as a BSON Date, not a string", () => {
-    expect(purgeUpdate(aPurge()).$set.expireAt).toBeInstanceOf(Date);
-  });
-
-  it("dates the record and the deadline from the same instant", () => {
-    const { lastPurge, expireAt } = purgeUpdate(aPurge()).$set;
-
-    expect(expireAt.getTime() - Date.parse(lastPurge.at)).toBe(
-      RETENTION_DAYS * DAY_MS,
-    );
-  });
-
-  it("replaces the whole record rather than merging into it", () => {
-    const update = purgeUpdate(aPurge({ note: undefined, by: undefined }));
-
-    expect(Object.keys(update)).toEqual(["$set", "$inc"]);
-    expect(Object.keys(update.$set.lastPurge).sort()).toEqual([
-      "at",
-      "by",
-      "note",
-      "reasonCode",
-    ]);
-  });
-
-  it("moves the payload revision on, so an editor opened before it is stale", () => {
-    expect(purgeUpdate(aPurge()).$inc).toEqual({ payloadRevision: 1 });
-  });
-
-  // Purging is not redaction: the payload is what makes a redrive possible.
-  it("touches nothing but the status, the record and the deadline", () => {
-    expect(Object.keys(purgeUpdate(aPurge()).$set).sort()).toEqual([
-      "expireAt",
-      "lastPurge",
-      "status",
-    ]);
-  });
-
-  it("can be given the instant, so a caller can date it deterministically", () => {
-    const at = new Date("2020-01-01T00:00:00.000Z");
-
-    expect(purgeUpdate(aPurge({ at })).$set.lastPurge.at).toBe(
-      at.toISOString(),
-    );
+    expect(purgeUpdate(aPurge())[0].$set.expireAt).toBeInstanceOf(Date);
   });
 });
 

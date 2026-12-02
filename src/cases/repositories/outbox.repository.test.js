@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { config } from "../../common/config.js";
 import { db } from "../../common/mongo-client.js";
-import { STAMPED_FIELDS } from "../../events/stamps.js";
+import { append, TERMINAL_STATUSES } from "../../events/event-history.js";
 import { Outbox, OutboxStatus } from "../models/outbox.js";
 import {
   claimEvents,
@@ -35,7 +35,7 @@ describe("outbox.repository", () => {
   describe("findNextMessage", () => {
     it("should find next message excluding locked segregationRefs", async () => {
       const lockIds = ["ref-a", "ref-b"];
-      const mockDoc = { _id: "1", segregationRef: "ref-c" };
+      const mockDoc = { segregationRef: "ref-c" };
       const findOne = vi.fn().mockResolvedValue(mockDoc);
 
       db.collection.mockReturnValue({ findOne });
@@ -51,7 +51,10 @@ describe("outbox.repository", () => {
           },
           segregationRef: { $nin: lockIds },
         },
-        { sort: { publicationDate: 1 } },
+        {
+          sort: { publicationDate: 1 },
+          projection: { _id: 0, segregationRef: 1 },
+        },
       );
       expect(result).toBe(mockDoc);
     });
@@ -88,7 +91,10 @@ describe("outbox.repository", () => {
       await insertMany(events, mockSession);
 
       expect(mockInsertMany).toHaveBeenCalledWith(
-        events.map((event) => ({ ...event, errorKey: null })),
+        events.map((event) => ({
+          ...event.toDocument(),
+          publicationDate: expect.any(Date),
+        })),
         {
           session: mockSession,
         },
@@ -136,13 +142,11 @@ describe("outbox.repository", () => {
       const outboxEvent = new Outbox({
         _id,
         event,
-        publicationDate: new Date(),
         target: "arn:foo:bar",
-        completionAttempts: 1,
-        status: OutboxStatus.PROCESSING,
         segregationRef: "test-segregation-ref",
       });
 
+      outboxEvent.markAsFailed(new Error("boom"));
       await update(outboxEvent, claimedBy);
       expect(mockUpdate).toHaveBeenCalledWith(
         {
@@ -150,26 +154,26 @@ describe("outbox.repository", () => {
           claimedBy,
         },
         {
-          $set: {
-            claimExpiresAt: null,
-            claimedAt: null,
-            claimedBy: null,
-            completionAttempts: 1,
-            completionDate: undefined,
-            event: {},
-            lastResubmissionDate: undefined,
-            lastError: null,
-            errorKey: null,
-            attemptHistory: [],
-            lastRedrive: null,
-            expireAt: null,
-            publicationDate: expect.any(Date),
-            status: "PROCESSING",
-            target: "arn:foo:bar",
-            segregationRef: expect.any(String),
-          },
+          $set: outboxEvent.save.state,
+          $push: { history: { $each: outboxEvent.save.entries } },
+          $inc: { completionAttempts: 1 },
         },
       );
+    });
+  });
+
+  describe("claimEvents projection", () => {
+    it("never loads the history or the last error", async () => {
+      const findOneAndUpdate = vi.fn().mockResolvedValue(null);
+      db.collection.mockReturnValue({ findOneAndUpdate });
+
+      await claimEvents(randomUUID(), "ref-1");
+
+      expect(findOneAndUpdate.mock.calls[0][2]).toEqual({
+        sort: { publicationDate: 1 },
+        returnDocument: "after",
+        projection: { history: 0, lastError: 0 },
+      });
     });
   });
 
@@ -188,11 +192,7 @@ describe("outbox.repository", () => {
             $lt: expect.any(Date),
           },
           status: {
-            $nin: [
-              OutboxStatus.DEAD_LETTER,
-              OutboxStatus.COMPLETED,
-              OutboxStatus.PURGED,
-            ],
+            $nin: TERMINAL_STATUSES,
           },
         },
         {
@@ -201,25 +201,20 @@ describe("outbox.repository", () => {
             lastError: {
               name: "ClaimExpired",
               message: "claim expired before completion",
-              at: expect.any(String),
             },
             errorKey: "ClaimExpired: claim expired before completion",
-            claimedAt: null,
+            completionDate: null,
             claimedBy: null,
             claimExpiresAt: null,
           },
           $inc: { completionAttempts: 1 },
           $push: {
-            attemptHistory: {
-              $each: [
-                {
-                  at: expect.any(String),
-                  name: "ClaimExpired",
-                  message: "claim expired before completion",
-                  stack: null,
-                },
-              ],
-              $slice: -10,
+            history: {
+              kind: "attempt",
+              at: expect.any(String),
+              name: "ClaimExpired",
+              message: "claim expired before completion",
+              stack: null,
             },
           },
         },
@@ -243,7 +238,6 @@ describe("outbox.repository", () => {
         {
           $set: {
             status: OutboxStatus.RESUBMITTED,
-            claimedAt: null,
             claimedBy: null,
             claimExpiresAt: null,
           },
@@ -267,7 +261,6 @@ describe("outbox.repository", () => {
         {
           $set: {
             status: OutboxStatus.PUBLISHED,
-            claimedAt: null,
             claimExpiresAt: null,
             claimedBy: null,
           },
@@ -290,11 +283,7 @@ describe("outbox.repository", () => {
         {
           completionAttempts: { $gte: MAX_RETRIES },
           status: {
-            $nin: [
-              OutboxStatus.DEAD_LETTER,
-              OutboxStatus.COMPLETED,
-              OutboxStatus.PURGED,
-            ],
+            $nin: TERMINAL_STATUSES,
           },
         },
         [
@@ -302,7 +291,10 @@ describe("outbox.repository", () => {
             $set: {
               status: OutboxStatus.DEAD_LETTER,
               errorKey: { $ifNull: ["$errorKey", "No error recorded"] },
-              claimedAt: null,
+              history: append({
+                kind: "dead-lettered",
+                at: expect.any(String),
+              }),
               claimExpiresAt: null,
               claimedBy: null,
             },
@@ -315,58 +307,6 @@ describe("outbox.repository", () => {
 
 // Only the outbox's own wiring: the shared queries are tested once, in
 // actuator-box.repository.test.js.
-// An edit's fields are in no model, so the poller's `$set` never names them
-// and a handler finishing on an edited row cannot erase the edit.
-describe("outbox.repository update and an edited row", () => {
-  it("leaves lastEdit, originalPayload and payloadRevision alone", async () => {
-    const updateOne = vi.fn();
-    db.collection.mockReturnValue({ updateOne });
-
-    const outbox = Outbox.fromDocument({
-      _id: new ObjectId(),
-      target: "arn:foo:bar",
-      segregationRef: "ref",
-      status: OutboxStatus.COMPLETED,
-      event: { id: "evt-1", data: {} },
-      lastEdit: { at: "2026-06-16T11:00:00.000Z", by: "ada", note: "why" },
-      originalPayload: { id: "evt-1", data: { amount: "12" } },
-      payloadRevision: 2,
-    });
-
-    await update(outbox, "claim");
-
-    const [, { $set }] = updateOne.mock.calls.at(-1);
-
-    expect($set).not.toHaveProperty("lastEdit");
-    expect($set).not.toHaveProperty("originalPayload");
-    expect($set).not.toHaveProperty("payloadRevision");
-  });
-
-  it("sends no stamped field", async () => {
-    const updateOne = vi.fn();
-    db.collection.mockReturnValue({ updateOne });
-
-    const outbox = Outbox.fromDocument({
-      _id: new ObjectId(),
-      target: "arn:foo:bar",
-      segregationRef: "ref",
-      status: OutboxStatus.COMPLETED,
-      event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
-      eventType: "case.status.updated",
-      refs: ["ref:abc-123"],
-    });
-
-    await update(outbox, "claim");
-
-    const [, { $set }] = updateOne.mock.calls.at(-1);
-
-    expect(Object.keys($set)).toContain("status");
-    expect(
-      Object.keys($set).filter((key) => STAMPED_FIELDS.includes(key)),
-    ).toEqual([]);
-  });
-});
-
 describe("outbox.repository actuator wiring", () => {
   const ID = "665f1c2e9a1b2c3d4e5f6a7c";
   const TARGET =
@@ -382,10 +322,9 @@ describe("outbox.repository actuator wiring", () => {
     },
     target: TARGET,
     segregationRef: "GLD-9B2",
-    status: OutboxStatus.COMPLETED,
+    status: "COMPLETED",
     completionAttempts: 1,
     publicationDate: new Date("2026-06-16T10:00:01.000Z"),
-    lastResubmissionDate: null,
     completionDate: new Date("2026-06-16T10:00:02.000Z"),
     lastError: null,
     ...overrides,
@@ -405,7 +344,7 @@ describe("outbox.repository actuator wiring", () => {
     const updateOne = vi.fn().mockResolvedValue({ matchedCount: 1 });
     db.collection.mockReturnValue({ updateOne });
 
-    expect(await redriveById(ID)).toBe(true);
+    expect(await redriveById(ID, { by: null })).toBe(true);
     expect(updateOne.mock.calls[0][1][0].$set.status).toBe(
       OutboxStatus.RESUBMITTED,
     );
@@ -424,11 +363,11 @@ describe("outbox.repository editPayloadById", () => {
       revision: 1,
     });
 
-    const [, { $set }] = updateOne.mock.calls.at(-1);
+    const [, [{ $set }]] = updateOne.mock.calls.at(-1);
 
     expect(Object.keys($set).sort()).toEqual([
       "event",
-      "lastEdit",
+      "history",
       "payloadRevision",
     ]);
   });
