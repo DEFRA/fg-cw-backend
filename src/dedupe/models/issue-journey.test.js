@@ -16,14 +16,15 @@ const withChange = (change) => {
 };
 
 describe("IssueJourney", () => {
-  it("compiles the agreed journey", () => {
+  it("compiles the prototype's journey", () => {
     const journey = IssueJourney.compile(fixture);
 
-    expect(journey.allows("contact", "RECHECK_REQUIRED")).toBe(true);
+    expect(journey.allows("reopen", "COMPLETED")).toBe(true);
+    expect(journey.resultOf("reopen")).toBe("IN_PROGRESS");
     expect(journey.resultOf("contact")).toBe("CONTACTED_CUSTOMER");
-    expect(journey.status("RESOLVED")).toEqual({
-      code: "RESOLVED",
-      text: "Resolved",
+    expect(journey.status("COMPLETED")).toEqual({
+      code: "COMPLETED",
+      text: "Completed",
       colour: "green",
     });
   });
@@ -37,8 +38,8 @@ describe("IssueJourney", () => {
     ],
     [
       "an allowedStatuses entry that is not a status",
-      (c) => c.commands.resolve.allowedStatuses.push("DONE"),
-      "resolve.allowedStatuses[3]: DONE is not one of the statuses",
+      (c) => c.commands.complete.allowedStatuses.push("DONE"),
+      "complete.allowedStatuses[2]: DONE is not one of the statuses",
     ],
     [
       "actions for a status that does not exist",
@@ -46,9 +47,9 @@ describe("IssueJourney", () => {
       "actions.ON_HOLD: ON_HOLD is not one of the statuses",
     ],
     [
-      "a recheck status that does not exist",
-      (c) => (c.recheckStatus = "REOPENED"),
-      "recheckStatus: REOPENED is not one of the statuses",
+      "a completed status that does not exist",
+      (c) => (c.completedStatus = "DONE"),
+      "completedStatus: DONE is not one of the statuses",
     ],
     [
       "an action its command does not accept in that status",
@@ -60,9 +61,9 @@ describe("IssueJourney", () => {
       "contact is offered but contact.allowedStatuses does not include CONTACTED_CUSTOMER",
     ],
     [
-      "Recheck required with no way back",
-      (c) => (c.actions.RECHECK_REQUIRED = []),
-      "RECHECK_REQUIRED has no action leading out of it",
+      "Contacted customer with no way on",
+      (c) => (c.actions.CONTACTED_CUSTOMER = []),
+      "CONTACTED_CUSTOMER has no action leading out of it",
     ],
     [
       "a status whose only action leads back to itself",
@@ -73,9 +74,9 @@ describe("IssueJourney", () => {
       "IN_PROGRESS has no action leading out of it",
     ],
     [
-      "Resolved unreachable from Not started",
+      "Completed unreachable from Not started",
       (c) => {
-        c.commands.resolve.allowedStatuses = ["RECHECK_REQUIRED"];
+        c.commands.complete.allowedStatuses = ["CONTACTED_CUSTOMER"];
         c.actions.IN_PROGRESS = [{ text: "Contact", command: "contact" }];
         c.actions.CONTACTED_CUSTOMER = [{ text: "Start", command: "start" }];
         c.commands.start.allowedStatuses = [
@@ -83,7 +84,7 @@ describe("IssueJourney", () => {
           "CONTACTED_CUSTOMER",
         ];
       },
-      "RESOLVED cannot be reached from NOT_STARTED",
+      "COMPLETED cannot be reached from NOT_STARTED",
     ],
   ])("refuses %s", (_name, change, message) => {
     expect(() => IssueJourney.compile(withChange(change))).toThrow(
@@ -92,24 +93,22 @@ describe("IssueJourney", () => {
     expect(() => IssueJourney.compile(withChange(change))).toThrow(message);
   });
 
-  it("allows a journey without customer contact", () => {
+  it("allows a journey without customer contact or re-open", () => {
     const journey = IssueJourney.compile(
       withChange((c) => {
         c.statuses = c.statuses.filter(
           ({ code }) => code !== "CONTACTED_CUSTOMER",
         );
         delete c.actions.CONTACTED_CUSTOMER;
-        c.actions.IN_PROGRESS = [{ text: "Resolve", command: "resolve" }];
-        c.actions.RECHECK_REQUIRED = [{ text: "Resolve", command: "resolve" }];
+        c.actions.IN_PROGRESS = [{ text: "Completed", command: "complete" }];
+        c.actions.COMPLETED = [];
         c.commands.contact.allowedStatuses = [];
         c.commands.contact.resultStatus = "IN_PROGRESS";
-        c.commands.resolve.allowedStatuses = [
-          "IN_PROGRESS",
-          "RECHECK_REQUIRED",
-        ];
+        c.commands.complete.allowedStatuses = ["IN_PROGRESS"];
       }),
     );
 
     expect(journey.actionsIn("IN_PROGRESS")).toHaveLength(1);
+    expect(journey.isOffered("reopen")).toBe(false);
   });
 });

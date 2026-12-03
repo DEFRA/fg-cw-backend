@@ -19,7 +19,6 @@ import {
   form,
   heading,
   hidden,
-  insetText,
   link,
   pagination,
   paragraph,
@@ -43,10 +42,7 @@ const assigneeName = (issue) => issue.assignee?.name ?? "Not assigned";
 const subjectsFor = (page, membership, issue) => {
   const subject = {
     key: membership.key.values,
-    status: issueStatusView(
-      page.definition.journey,
-      issue.statusFor(membership),
-    ),
+    status: issueStatusView(page.definition.journey, issue.status),
     assignee: { name: assigneeName(issue) },
   };
   const toCase = (member) => ({
@@ -82,7 +78,8 @@ const issueLabel = (page, membership, issue) =>
 const issueContentSubject = (page, membership, issue) => ({
   title: issueTitle(page.definition, membership.key),
   name: issueName(page, membership, issue) ?? "",
-  status: page.definition.journey.status(issue.statusFor(membership)).text,
+  label: issueLabel(page, membership, issue),
+  status: page.definition.journey.status(issue.status).text,
   assignee: assigneeName(issue),
   applications: membership.cases.length,
 });
@@ -99,9 +96,10 @@ const configuredContent = async (node, subject) => {
   return resolved.filter(Boolean);
 };
 
-const configuredTitle = async (node, subject, fallback) =>
-  node.config.title
-    ? resolveJSONPath({ root: {}, row: subject, path: node.config.title })
+// A page's configured title (or caption), read against the page.
+const configuredTitle = async (node, subject, fallback, prop = "title") =>
+  node.config[prop]
+    ? resolveJSONPath({ root: {}, row: subject, path: node.config[prop] })
     : fallback;
 
 // A page's parent, where its back and cancel links go.
@@ -205,7 +203,7 @@ export const buildSummaryViewModel = async ({
   });
   const subject = {
     total: entries.length,
-    resolved: entries.filter((entry) => !isOpen(entry)).length,
+    completed: entries.filter((entry) => !isOpen(entry)).length,
   };
 
   return {
@@ -243,7 +241,7 @@ export const buildSummaryViewModel = async ({
 // A command with a configured page (a form or a confirmation) opens it; one
 // without posts straight to the issue page.
 const issueActions = (page, membership, issue) =>
-  issue.actionsFor(membership).map(({ command, text: label, variant }) => {
+  issue.actions.map(({ command, text: label, variant }) => {
     const commandPage = page.definition.pages.commandPage(command);
     const classes = variant && `govuk-button--${variant}`;
     return commandPage
@@ -286,8 +284,7 @@ export const buildIssueViewModel = async ({
     (row) => row.caseRef,
   );
   const title = issueTitle(page.definition, membership.key);
-  const name = issueName(page, membership, issue);
-  const status = issue.statusFor(membership);
+  const status = issue.status;
 
   return {
     title,
@@ -304,18 +301,10 @@ export const buildIssueViewModel = async ({
           issueStatusComponent(page.definition.journey, status),
         ],
       }),
-      ...(name ? [paragraph(name)] : []),
       paragraph([
         text("Assigned to:", "govuk-!-font-weight-bold"),
         text(` ${assigneeName(issue)}`),
       ]),
-      ...(issue.needsRecheck(membership)
-        ? [
-            insetText(
-              "A new application has been added since this issue was resolved. Check it, then mark the issue resolved again.",
-            ),
-          ]
-        : []),
       ...(await configuredContent(
         node,
         issueContentSubject(page, membership, issue),
@@ -359,11 +348,11 @@ const commandFields = {
       error,
     ),
   ],
-  resolve: () => [],
+  complete: () => [],
 };
 
 // A command's page: the configured title and content, the fields the
-// command needs, and Confirm, under the issue as a caption.
+// command needs, and Confirm, under its configured caption.
 export const buildCommandViewModel = async ({
   page,
   node,
@@ -380,7 +369,9 @@ export const buildCommandViewModel = async ({
     backLink: { href: issueHref, text: "Back" },
     errorList: errorList(error),
     components: [
-      caption(issueLabel(page, membership, issue)),
+      ...(node.config.caption
+        ? [caption(await configuredTitle(node, subject, null, "caption"))]
+        : []),
       heading(title),
       ...(await configuredContent(node, subject)),
       form({
@@ -426,10 +417,10 @@ const caseworkerPicker = (users, values, error) =>
       id: "assignee",
       name: "assignee",
       label: { text: "Caseworker", classes: "govuk-label--s" },
-      hint: { text: "Start typing a name, or pick from the list." },
       autocomplete: true,
+      placeholder: "Start typing a caseworker name",
       items: [
-        { value: "", text: "" },
+        { value: "", text: "Select a caseworker" },
         ...users.map((user) => ({
           value: user.id,
           text: user.name,
@@ -462,7 +453,6 @@ export const buildAssignViewModel = ({
 
   const body = entries.length
     ? [
-        insetText(`${verb}ing ${entries.length} selected ${noun}.`),
         selectedTable(page, entries, without),
         form({
           action: hrefs.to(page, node),
@@ -478,10 +468,9 @@ export const buildAssignViewModel = ({
       ]
     : [
         paragraph([
-          text(
-            "No issues were selected. Return to the list, select one or more issues, then choose Reassign issues. ",
-          ),
-          link("Return to the list", listHref),
+          text("No issues were selected. "),
+          link("Return to clean the list", listHref),
+          text(" and tick one or more, then choose Assign."),
         ]),
       ];
 

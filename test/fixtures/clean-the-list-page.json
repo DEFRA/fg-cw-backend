@@ -30,7 +30,7 @@
           {
             "code": "IN_PROGRESS",
             "text": "In progress",
-            "colour": "light-blue"
+            "colour": "turquoise"
           },
           {
             "code": "CONTACTED_CUSTOMER",
@@ -38,19 +38,13 @@
             "colour": "yellow"
           },
           {
-            "code": "RESOLVED",
-            "text": "Resolved",
+            "code": "COMPLETED",
+            "text": "Completed",
             "colour": "green"
-          },
-          {
-            "code": "RECHECK_REQUIRED",
-            "text": "Recheck required",
-            "colour": "orange"
           }
         ],
         "initialStatus": "NOT_STARTED",
-        "resolvedStatus": "RESOLVED",
-        "recheckStatus": "RECHECK_REQUIRED",
+        "completedStatus": "COMPLETED",
         "actions": {
           "NOT_STARTED": [
             {
@@ -64,29 +58,23 @@
               "command": "contact"
             },
             {
-              "text": "Mark as resolved",
-              "command": "resolve",
+              "text": "Completed",
+              "command": "complete",
               "variant": "secondary"
             }
           ],
           "CONTACTED_CUSTOMER": [
             {
-              "text": "Mark as resolved",
-              "command": "resolve"
+              "text": "Completed",
+              "command": "complete"
             }
           ],
-          "RECHECK_REQUIRED": [
+          "COMPLETED": [
             {
-              "text": "Contact customer",
-              "command": "contact"
-            },
-            {
-              "text": "Mark as resolved",
-              "command": "resolve",
-              "variant": "secondary"
+              "text": "Re-open checks",
+              "command": "reopen"
             }
-          ],
-          "RESOLVED": []
+          ]
         },
         "commands": {
           "start": {
@@ -94,16 +82,16 @@
             "resultStatus": "IN_PROGRESS"
           },
           "contact": {
-            "allowedStatuses": ["IN_PROGRESS", "RECHECK_REQUIRED"],
+            "allowedStatuses": ["IN_PROGRESS"],
             "resultStatus": "CONTACTED_CUSTOMER"
           },
-          "resolve": {
-            "allowedStatuses": [
-              "IN_PROGRESS",
-              "CONTACTED_CUSTOMER",
-              "RECHECK_REQUIRED"
-            ],
-            "resultStatus": "RESOLVED"
+          "complete": {
+            "allowedStatuses": ["IN_PROGRESS", "CONTACTED_CUSTOMER"],
+            "resultStatus": "COMPLETED"
+          },
+          "reopen": {
+            "allowedStatuses": ["COMPLETED"],
+            "resultStatus": "IN_PROGRESS"
           }
         }
       },
@@ -174,12 +162,12 @@
           "content": [
             {
               "component": "paragraph",
-              "text": "Where SBIs have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it resolved."
+              "text": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, contact the customer if you need to, then mark it completed."
             },
             {
               "component": "paragraph",
               "classes": "govuk-body govuk-!-margin-bottom-6",
-              "text": "@.resolved of @.total issues resolved."
+              "text": "@.completed of @.total issues completed."
             }
           ]
         },
@@ -401,17 +389,22 @@
                 }
               ]
             }
-          ]
+          ],
+          "caption": "@.label"
         },
-        "resolve": {
+        "complete": {
           "type": "command",
           "parent": "issues",
-          "command": "resolve",
-          "title": "Are you sure @.title is resolved?",
+          "command": "complete",
+          "title": "Are you sure @.title is completed?",
           "content": [
             {
               "component": "paragraph",
-              "text": "It will be set to Resolved and become read only. If another application arrives for it, it will be set to Recheck required."
+              "text": "@.name"
+            },
+            {
+              "component": "paragraph",
+              "text": "It will be set to Completed and become read only until you re-open it."
             }
           ]
         }

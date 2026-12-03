@@ -51,7 +51,12 @@ const table = Joi.object({
 });
 
 const statusCode = Joi.string().pattern(/^[A-Z][A-Z0-9_]*$/);
-const commandName = Joi.string().valid("start", "contact", "resolve");
+const commandName = Joi.string().valid(
+  "start",
+  "contact",
+  "complete",
+  "reopen",
+);
 const pageId = Joi.string().pattern(/^[a-z][a-z0-9-]*$/);
 
 // Which statuses a command accepts and the status it moves the issue to.
@@ -96,10 +101,8 @@ export const cleanTheListConfigurationSchema = Joi.object({
       .unique("code")
       .required(),
     initialStatus: statusCode.required(),
-    resolvedStatus: statusCode.required(),
-    // Where the system moves a resolved issue when a new live application
-    // joins it. The assignee is kept.
-    recheckStatus: statusCode.required(),
+    // The status that means the issue is done: read only until re-opened.
+    completedStatus: statusCode.required(),
     // The buttons each status offers, in order. The first is the primary one.
     actions: Joi.object()
       .pattern(
@@ -116,7 +119,8 @@ export const cleanTheListConfigurationSchema = Joi.object({
     commands: Joi.object({
       start: Joi.object(command).required(),
       contact: Joi.object(command).required(),
-      resolve: Joi.object(command).required(),
+      complete: Joi.object(command).required(),
+      reopen: Joi.object(command).required(),
     }).required(),
   }).required(),
   // The pages, by id. The id is the page's URL segment. Which pages exist,
@@ -165,6 +169,11 @@ export const cleanTheListConfigurationSchema = Joi.object({
         // A command page's heading, read like a cell: `@.title` is the
         // issue. The issue's title when left out.
         title: Joi.string().when("type", {
+          is: "command",
+          otherwise: Joi.forbidden(),
+        }),
+        // A command page's caption above its heading, read the same way.
+        caption: Joi.string().when("type", {
           is: "command",
           otherwise: Joi.forbidden(),
         }),

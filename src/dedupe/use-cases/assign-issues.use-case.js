@@ -7,7 +7,7 @@ import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { saveIssue } from "../repositories/issue.repository.js";
 import { buildAssignViewModel } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
-import { hrefs, issueTitle } from "./dedupe-presentation.js";
+import { hrefs } from "./dedupe-presentation.js";
 import { issueKeyFor } from "./load-clean-the-list.js";
 import { loadIssue } from "./load-issues.js";
 
@@ -22,19 +22,6 @@ const eligibleUsers = (page, node) => {
 };
 
 const unique = (tokens) => [...new Set(tokens)];
-
-const assignedNotification = (page, entries) => {
-  const { issue, membership } = entries[0];
-  const what =
-    entries.length === 1
-      ? issueTitle(page.definition, membership.key)
-      : `${entries.length} issues`;
-  return {
-    variant: "success",
-    title: "Issues assigned",
-    text: `${what} assigned to ${issue.assignee.name}`,
-  };
-};
 
 const tokensOf = (value) => unique([].concat(value ?? []));
 
@@ -75,7 +62,6 @@ const assign = async (command, session) => {
   }
   return {
     redirect: hrefs.to(page, page.definition.pages.parentOf(node)),
-    notification: assignedNotification(page, entries),
   };
 };
 

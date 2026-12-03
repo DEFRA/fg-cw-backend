@@ -27,5 +27,5 @@ export const loadIssue = async (page, key, session) => {
   };
 };
 
-// Recheck required counts as not resolved.
-export const isOpen = ({ membership, issue }) => !issue.isResolved(membership);
+// Every status but the completed one counts as open.
+export const isOpen = ({ issue }) => !issue.isCompleted;

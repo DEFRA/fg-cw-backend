@@ -12,7 +12,7 @@ import { PageType } from "../models/page-tree.js";
 import { saveIssue } from "../repositories/issue.repository.js";
 import { buildCommandViewModel } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
-import { hrefs, issueTitle } from "./dedupe-presentation.js";
+import { hrefs } from "./dedupe-presentation.js";
 import { loadIssue } from "./load-issues.js";
 import { renderIssuePage } from "./view-clean-the-list.use-case.js";
 
@@ -40,36 +40,21 @@ const issuePageOf = (page, node) =>
 // sends the caseworker back to the issue rather than showing a dead form.
 export const viewCommandPage = async (located, user) => {
   const { page, node, key } = located;
-  const { membership, issue } = await loadIssue(page, key);
-  const offered = issue
-    .actionsFor(membership)
-    .some(({ command }) => command === node.command);
+  const { issue } = await loadIssue(page, key);
+  const offered = issue.actions.some(({ command }) => command === node.command);
   if (!offered) {
     return { redirect: hrefs.to(page, issuePageOf(page, node), key) };
   }
   return renderForm(located, user);
 };
 
-// Where each command lands, as in the prototype: resolving goes back to the
-// list, everything else to the issue.
+// Where each command lands, as in the prototype: completing goes back to
+// the list, everything else (re-open included) to the issue. As in the
+// prototype there is no success message.
 const landing = (page, node, key, command) =>
-  command === IssueCommand.RESOLVE
+  command === IssueCommand.COMPLETE
     ? hrefs.page(page)
     : hrefs.to(page, issuePageOf(page, node), key);
-
-// Success messages, shown once after the redirect (Post/Redirect/Get).
-const notifications = {
-  [IssueCommand.CONTACT]: (_page, _key, membership) => ({
-    variant: "success",
-    title: "Customer contact recorded",
-    text: `A note has been added to each of the ${membership.cases.length} applications`,
-  }),
-  [IssueCommand.RESOLVE]: (page, key) => ({
-    variant: "success",
-    title: "Issue resolved",
-    text: `${issueTitle(page.definition, key)} has been resolved`,
-  }),
-};
 
 const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
 
@@ -119,7 +104,7 @@ const apply = async (command, session) => {
 
   if (name === IssueCommand.CONTACT) {
     const contact = new CustomerContact(command.payload);
-    issue.apply(name, membership, by, { crmId: contact.crmId });
+    issue.apply(name, by, { crmId: contact.crmId });
     await recordContactOnCases(
       page,
       membership,
@@ -128,14 +113,11 @@ const apply = async (command, session) => {
       session,
     );
   } else {
-    issue.apply(name, membership, by);
+    issue.apply(name, by);
   }
 
   await saveIssue(issue, page, session);
-  return {
-    redirect: landing(page, node, key, name),
-    notification: notifications[name]?.(page, key, membership),
-  };
+  return { redirect: landing(page, node, key, name) };
 };
 
 const audited = withAudit(apply, dedupeAudit(auditActions.UPDATE_DEDUPE_ISSUE));

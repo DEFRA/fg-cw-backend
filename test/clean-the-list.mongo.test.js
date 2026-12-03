@@ -78,7 +78,7 @@ describe("Clean the list against MongoDB", () => {
       name: paragraphs.find((item) => !item.items)?.text,
       assignedTo: assigned?.items[1].text.trim(),
       notice: of("inset-text")[0]?.text,
-      progress: paragraphs.find((item) => /issues resolved/.test(item.text))
+      progress: paragraphs.find((item) => /issues completed/.test(item.text))
         ?.text,
       version: actionsForm && Number(actionsForm.hiddenFields[0].value),
       actions: actionsIn(actionsForm),
@@ -114,12 +114,12 @@ describe("Clean the list against MongoDB", () => {
     const href = (await rowFor(sbi)).cells[0].items[0].href;
     return `${page}/issues/${href.split("/issues/")[1]}`;
   };
-  // Start has no page of its own, so it posts to the issue page; contact and
-  // resolve post to their configured pages below it.
+  // Start and re-open have no page of their own, so they post to the issue
+  // page; contact and complete post to their configured pages below it.
   const act = async (sbi, action, payload = {}, status = 200) => {
     const path = await issuePath(sbi);
     const { version } = await get(path);
-    return action === "start"
+    return ["start", "reopen"].includes(action)
       ? call("POST", path, { version, command: action, ...payload }, status)
       : call("POST", `${path}/${action}`, { version, ...payload }, status);
   };
@@ -164,7 +164,7 @@ describe("Clean the list against MongoDB", () => {
         id: PAGE_KEY,
         text: "Clean the list",
         href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
-        badge: { text: "3", label: "Issues not resolved:" },
+        badge: { text: "3", label: "Issues not completed:" },
         current: false,
       },
     ]);
@@ -174,7 +174,7 @@ describe("Clean the list against MongoDB", () => {
     const view = await summary();
     const rows = await summaryRows();
 
-    expect(view.progress).toBe("0 of 3 issues resolved.");
+    expect(view.progress).toBe("0 of 3 issues completed.");
     expect(view.table.head.map(({ text }) => text)).toEqual([
       "Reassign",
       "Issue",
@@ -208,7 +208,8 @@ describe("Clean the list against MongoDB", () => {
     const issue = await get(await issuePath("244666513"));
 
     expect(issue.heading).toBe("SBI 244666513");
-    expect(issue.name).toBe("Elmwood Land Co");
+    // As in the prototype, the issue page does not name the business.
+    expect(issue.name).toBeUndefined();
     expect(issue.status.text).toBe("Not started");
     expect(issue.table.head.map(({ text }) => text)).toEqual([
       "Case ID",
@@ -246,14 +247,15 @@ describe("Clean the list against MongoDB", () => {
     ]);
   });
 
-  it("works an issue through contact to resolved", async () => {
+  it("works an issue through contact to completed and re-opens it", async () => {
     await act("244666513", "start");
     const started = await get(await issuePath("244666513"));
     expect(started.status.text).toBe("In progress");
     expect(started.actions.map(({ text }) => text)).toEqual([
       "Contact customer",
-      "Mark as resolved",
+      "Completed",
     ]);
+    expect(started.actions[1].classes).toBe("govuk-button--secondary");
 
     const missing = await act("244666513", "contact", { crmId: "" }, 400);
     expect(read(missing.data).title).toBe("Contact customer");
@@ -279,30 +281,51 @@ describe("Clean the list against MongoDB", () => {
       .toArray();
     expect(notes.length).toBe(2);
 
-    expect(contacted.notification.text).toBe(
-      "A note has been added to each of the 2 applications",
+    // As in the prototype, no success message.
+    expect(contacted.notification).toBeUndefined();
+    const afterContact = await get(await issuePath("244666513"));
+    expect(afterContact.actions).toEqual([
+      expect.objectContaining({ text: "Completed" }),
+    ]);
+    expect(afterContact.actions[0].classes).toBeUndefined();
+
+    const confirm = await get(`${await issuePath("244666513")}/complete`);
+    expect(confirm.heading).toBe("Are you sure SBI 244666513 is completed?");
+    expect(confirm.components.map((item) => item.text)).toEqual(
+      expect.arrayContaining([
+        "Elmwood Land Co",
+        "It will be set to Completed and become read only until you re-open it.",
+      ]),
     );
 
-    const resolved = await act("244666513", "resolve");
-    expect(resolved.notification.text).toBe("SBI 244666513 has been resolved");
-    expect(resolved.redirect).toBe(
+    const completed = await act("244666513", "complete");
+    expect(completed.notification).toBeUndefined();
+    expect(completed.redirect).toBe(
       `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
     );
-    expect((await summary()).progress).toBe("1 of 3 issues resolved.");
+    expect((await summary()).progress).toBe("1 of 3 issues completed.");
     expect(
       (await get(`/types/${CASE_TYPE}/navigation`)).items[1].badge.text,
     ).toBe("2");
 
     const after = await get(await issuePath("244666513"));
-    expect(after.status.text).toBe("Resolved");
-    expect(after.actions).toEqual([]);
-    // There is no manual re-open.
-    await act("244666513", "reopen", {}, 404);
+    expect(after.status.text).toBe("Completed");
+    expect(after.actions.map(({ text, value }) => [text, value])).toEqual([
+      ["Re-open checks", "reopen"],
+    ]);
+
+    // Re-open checks: straight back to In progress, no confirmation.
+    const reopened = await act("244666513", "reopen");
+    expect(reopened.redirect).toMatch(/\/issues\/[\w-]+$/);
+    expect((await get(await issuePath("244666513"))).status.text).toBe(
+      "In progress",
+    );
     const stored = await db.collection("dedupe_issues").findOne();
     expect(stored.history.map(({ type }) => type)).toEqual([
       "START",
       "CONTACT",
-      "RESOLVE",
+      "COMPLETE",
+      "REOPEN",
     ]);
   });
 
@@ -310,20 +333,20 @@ describe("Clean the list against MongoDB", () => {
     const path = await issuePath("824231248");
     await call("POST", path, { version: 0, command: "start" });
 
-    const stale = await call("POST", `${path}/resolve`, { version: 0 }, 409);
+    const stale = await call("POST", `${path}/complete`, { version: 0 }, 409);
 
     expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
     expect(read(stale.data).status.text).toBe("In progress");
   });
 
   it("refuses an action the issue does not offer", async () => {
-    const refused = await act("824231248", "resolve", {}, 400);
+    const refused = await act("824231248", "complete", {}, 400);
 
     expect(read(refused.data).actions[0].value).toBe("start");
     expect(refused.data.errorList).toHaveLength(1);
   });
 
-  it("needs a recheck when a live application joins a resolved issue", async () => {
+  it("keeps a completed issue completed when an application arrives", async () => {
     const [alex] = seed.colleagues;
     const token = (await rowFor("613048257")).select.value;
     await call("POST", `${page}/assign`, {
@@ -331,7 +354,7 @@ describe("Clean the list against MongoDB", () => {
       assignee: alex.id,
     });
     await act("613048257", "start");
-    await act("613048257", "resolve");
+    await act("613048257", "complete");
     await seed.addCase({
       caseRef: "WM-300250",
       sbi: "613048257",
@@ -345,19 +368,23 @@ describe("Clean the list against MongoDB", () => {
 
     const issue = await get(await issuePath("613048257"));
 
-    expect(issue.status.text).toBe("Recheck required");
+    // As in the prototype, nothing re-opens it: a caseworker re-opens it by
+    // hand. The new application shows in its table.
+    expect(issue.status.text).toBe("Completed");
     expect(issue.assignedTo).toBe("Alex Morgan");
-    expect(issue.notice).toMatch(/new application/);
-    expect(issue.actions.map(({ text }) => text)).toEqual([
-      "Contact customer",
-      "Mark as resolved",
-    ]);
+    expect(issue.notice).toBeUndefined();
+    expect(issue.actions.map(({ text }) => text)).toEqual(["Re-open checks"]);
     expect(issue.table.rows).toHaveLength(3);
     expect(issue.table.rows[2][4].items).toEqual([]);
-    expect((await summary()).progress).toBe("0 of 3 issues resolved.");
+    expect((await summary()).progress).toBe("1 of 3 issues completed.");
+
+    await act("613048257", "reopen");
+    const reopened = await get(await issuePath("613048257"));
+    expect(reopened.status.text).toBe("In progress");
+    expect(reopened.assignedTo).toBe("Alex Morgan");
   });
 
-  it("does not reopen a resolved issue when an application is withdrawn", async () => {
+  it("keeps a completed issue completed when an application is withdrawn", async () => {
     await seed.addCase({
       caseRef: "WM-300251",
       sbi: "613048257",
@@ -369,7 +396,7 @@ describe("Clean the list against MongoDB", () => {
       createdAt: "2026-11-21T10:00:00.000Z",
     });
     await act("613048257", "start");
-    await act("613048257", "resolve");
+    await act("613048257", "complete");
     await db
       .collection("cases")
       .updateOne(
@@ -379,7 +406,7 @@ describe("Clean the list against MongoDB", () => {
 
     const issue = await get(await issuePath("613048257"));
 
-    expect(issue.status.text).toBe("Resolved");
+    expect(issue.status.text).toBe("Completed");
     expect(issue.table.rows).toHaveLength(2);
   });
 
@@ -392,7 +419,7 @@ describe("Clean the list against MongoDB", () => {
       );
 
     expect(await rowFor("824231248")).toBeUndefined();
-    expect((await summary()).progress).toBe("0 of 2 issues resolved.");
+    expect((await summary()).progress).toBe("0 of 2 issues completed.");
   });
 
   it("reassigns several issues at once", async () => {
@@ -430,11 +457,7 @@ describe("Clean the list against MongoDB", () => {
       issue: tokens,
       assignee: alex.id,
     });
-    expect(assigned.notification).toEqual({
-      variant: "success",
-      title: "Issues assigned",
-      text: "2 issues assigned to Alex Morgan",
-    });
+    expect(assigned.notification).toBeUndefined();
     const who = (await summaryRows()).map((row) => row.cells[1].text);
     expect(who).toEqual(["Alex Morgan", "Alex Morgan", "Not assigned"]);
     expect((await get(`${page}/assign?issue=${tokens[0]}`)).title).toBe(
@@ -463,9 +486,10 @@ describe("Clean the list against MongoDB", () => {
 
     const form = await get(`${page}/assign?issue=${token}`);
     expect(form.assignee.items.map(({ text }) => text)).toEqual([
-      "",
+      "Select a caseworker",
       "Alex Morgan",
     ]);
+    expect(form.assignee.placeholder).toBe("Start typing a caseworker name");
     const refused = await call(
       "POST",
       `${page}/assign`,
@@ -644,7 +668,7 @@ describe("Clean the list against MongoDB", () => {
     expect(second.showing).toBe("Showing 3 to 3 of 3 issues");
     // Progress and the badge still count every issue.
     expect((await get(`${page}?page=2`)).progress).toBe(
-      "0 of 3 issues resolved.",
+      "0 of 3 issues completed.",
     );
     // Past the end shows the last page.
     expect((await sbisOn(`${page}?page=9`)).sbis).toEqual(["824231248"]);

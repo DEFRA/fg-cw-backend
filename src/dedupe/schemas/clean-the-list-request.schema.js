@@ -37,7 +37,7 @@ export const pageQuery = Joi.object({
 // by its type; the use case checks what it needs.
 export const pagePayload = Joi.object({
   version: Joi.number().integer().min(0),
-  command: Joi.string().valid("start", "contact", "resolve"),
+  command: Joi.string().valid("start", "contact", "complete", "reopen"),
   crmId: Joi.string().allow("").max(200),
   note: Joi.string().allow("").max(5000),
   issue: issueTokens,

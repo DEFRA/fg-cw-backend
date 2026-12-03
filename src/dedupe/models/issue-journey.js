@@ -1,12 +1,14 @@
 import { InvalidDefinitionError } from "./dedupe-errors.js";
 
-// The commands an issue understands. What each one does to the cases is code
-// (contact adds a note to every case); which statuses accept it and what it
-// moves the issue to are the grant's configuration.
+// The commands an issue understands, as in the prototype: Set to In
+// progress, Contact customer, Completed and Re-open checks. What each one
+// does to the cases is code (contact adds a note to every case); which
+// statuses accept it and what it moves the issue to are configuration.
 export const IssueCommand = Object.freeze({
   START: "start",
   CONTACT: "contact",
-  RESOLVE: "resolve",
+  COMPLETE: "complete",
+  REOPEN: "reopen",
 });
 
 const commands = Object.values(IssueCommand);
@@ -28,15 +30,13 @@ export class IssueJourney {
   constructor({
     statuses,
     initialStatus,
-    resolvedStatus,
-    recheckStatus,
+    completedStatus,
     actions,
     commands: rules,
   }) {
     this.statuses = statuses;
     this.initialStatus = initialStatus;
-    this.resolvedStatus = resolvedStatus;
-    this.recheckStatus = recheckStatus;
+    this.completedStatus = completedStatus;
     this.actions = actions;
     this.commands = rules;
   }
@@ -50,8 +50,7 @@ export class IssueJourney {
         ]),
       ),
       initialStatus: config.initialStatus,
-      resolvedStatus: config.resolvedStatus,
-      recheckStatus: config.recheckStatus,
+      completedStatus: config.completedStatus,
       actions: config.actions,
       commands: Object.fromEntries(
         commands.map((command) => [
@@ -66,7 +65,7 @@ export class IssueJourney {
     journey.#assertStatusesExist();
     journey.#assertActionsAllowed();
     journey.#assertEveryStatusHasAWayOut();
-    journey.#assertResolvable();
+    journey.#assertCompletable();
     return journey;
   }
 
@@ -79,8 +78,7 @@ export class IssueJourney {
   // Every status the journey names must be one of the defined statuses.
   #assertStatusesExist() {
     this.#assertStatus(this.initialStatus, "initialStatus");
-    this.#assertStatus(this.resolvedStatus, "resolvedStatus");
-    this.#assertStatus(this.recheckStatus, "recheckStatus");
+    this.#assertStatus(this.completedStatus, "completedStatus");
     for (const [command, rule] of Object.entries(this.commands)) {
       rule.allowedStatuses.forEach((code, index) =>
         this.#assertStatus(code, `${command}.allowedStatuses[${index}]`),
@@ -114,11 +112,11 @@ export class IssueJourney {
       .filter((next) => next !== code);
   }
 
-  // Only the resolved status may be a dead end. Recheck required, for
-  // example, needs an action back to work.
+  // Only the completed status may be a dead end (a journey without
+  // re-open). Every other status needs an action leading on.
   #assertEveryStatusHasAWayOut() {
     for (const code of this.statuses.keys()) {
-      if (code !== this.resolvedStatus && !this.#exits(code).length) {
+      if (code !== this.completedStatus && !this.#exits(code).length) {
         invalid(
           `actions.${code}`,
           `${code} has no action leading out of it, so an issue could never leave it`,
@@ -127,16 +125,13 @@ export class IssueJourney {
     }
   }
 
-  // Resolved must be reachable from the initial status, and from recheck,
-  // which the system moves a resolved issue to when an application arrives.
-  #assertResolvable() {
-    for (const from of [this.initialStatus, this.recheckStatus]) {
-      if (!this.#reachable(from).has(this.resolvedStatus)) {
-        invalid(
-          "actions",
-          `${this.resolvedStatus} cannot be reached from ${from}`,
-        );
-      }
+  // Completed must be reachable from the initial status.
+  #assertCompletable() {
+    if (!this.#reachable(this.initialStatus).has(this.completedStatus)) {
+      invalid(
+        "actions",
+        `${this.completedStatus} cannot be reached from ${this.initialStatus}`,
+      );
     }
   }
 
@@ -176,7 +171,7 @@ export class IssueJourney {
     );
   }
 
-  isResolved(status) {
-    return status === this.resolvedStatus;
+  isCompleted(status) {
+    return status === this.completedStatus;
   }
 }

@@ -17,40 +17,37 @@ const journey = IssueJourney.compile(
   )["page-type"].configuration.journey,
 );
 const key = new IssueKey("water-management", { sbi: "244666513" });
-const membership = (...caseRefs) => ({ caseRefs });
 const actor = { by: "user-1", at: "2026-12-02T10:00:00.000Z" };
-const two = membership("A", "B");
-const commands = (issue, members) =>
-  issue.actionsFor(members).map(({ command }) => command);
+const commands = (issue) => issue.actions.map(({ command }) => command);
 
 describe("Issue", () => {
   it("starts in the journey's initial status, offering its actions", () => {
     const issue = Issue.notStarted(key, journey);
 
-    expect(issue.statusFor(two)).toBe("NOT_STARTED");
-    expect(issue.actionsFor(two)).toEqual([
+    expect(issue.status).toBe("NOT_STARTED");
+    expect(issue.actions).toEqual([
       { text: "Set to In progress", command: "start" },
     ]);
   });
 
-  it("follows start, contact and resolve as configured", () => {
+  it("follows start, contact and complete as configured", () => {
     const issue = Issue.notStarted(key, journey);
 
-    issue.apply("start", two, actor);
-    expect(commands(issue, two)).toEqual(["contact", "resolve"]);
+    issue.apply("start", actor);
+    expect(commands(issue)).toEqual(["contact", "complete"]);
 
-    issue.apply("contact", two, actor, { crmId: "CRM-1" });
+    issue.apply("contact", actor, { crmId: "CRM-1" });
     expect(issue.status).toBe("CONTACTED_CUSTOMER");
-    expect(commands(issue, two)).toEqual(["resolve"]);
+    expect(commands(issue)).toEqual(["complete"]);
 
-    issue.apply("resolve", two, actor);
-    expect(issue.status).toBe("RESOLVED");
-    expect(issue.resolvedCaseRefs).toEqual(["A", "B"]);
-    expect(issue.actionsFor(two)).toEqual([]);
+    issue.apply("complete", actor);
+    expect(issue.status).toBe("COMPLETED");
+    expect(issue.isCompleted).toBe(true);
+    expect(commands(issue)).toEqual(["reopen"]);
     expect(issue.history.map(({ type }) => type)).toEqual([
       "START",
       "CONTACT",
-      "RESOLVE",
+      "COMPLETE",
     ]);
     expect(issue.history[1].data).toEqual({ crmId: "CRM-1" });
   });
@@ -58,43 +55,33 @@ describe("Issue", () => {
   it("refuses a command the status does not allow", () => {
     const issue = Issue.notStarted(key, journey);
 
-    expect(() => issue.apply("resolve", two, actor)).toThrow(
+    expect(() => issue.apply("complete", actor)).toThrow(
       "An issue that is not started cannot be changed that way",
     );
-    expect(() => issue.apply("contact", two, actor)).toThrow(IssueRuleError);
+    expect(() => issue.apply("contact", actor)).toThrow(IssueRuleError);
+    expect(() => issue.apply("reopen", actor)).toThrow(IssueRuleError);
   });
 
-  it("can be resolved without contacting the customer", () => {
+  it("can be completed without contacting the customer", () => {
     const issue = Issue.notStarted(key, journey);
-    issue.apply("start", two, actor);
-    issue.apply("resolve", two, actor);
+    issue.apply("start", actor);
+    issue.apply("complete", actor);
 
-    expect(issue.status).toBe("RESOLVED");
+    expect(issue.status).toBe("COMPLETED");
   });
 
-  it("needs a recheck when a live application joins a resolved issue, keeping its assignee", () => {
+  it("re-opens a completed issue to In progress, keeping its assignee", () => {
     const issue = Issue.notStarted(key, journey);
     issue.assignTo("u1", [{ id: "u1", name: "Alex Morgan" }], actor);
-    issue.apply("start", two, actor);
-    issue.apply("resolve", two, actor);
-    const three = membership("A", "B", "C");
+    issue.apply("start", actor);
+    issue.apply("complete", actor);
 
-    expect(issue.statusFor(two)).toBe("RESOLVED");
-    expect(issue.statusFor(three)).toBe("RECHECK_REQUIRED");
-    expect(commands(issue, three)).toEqual(["contact", "resolve"]);
+    issue.apply("reopen", actor);
 
-    issue.apply("resolve", three, actor);
-    expect(issue.resolvedCaseRefs).toEqual(["A", "B", "C"]);
-    expect(issue.history.at(-2).type).toBe("RECHECK_REQUIRED");
+    expect(issue.status).toBe("IN_PROGRESS");
+    expect(issue.isCompleted).toBe(false);
     expect(issue.assignee.name).toBe("Alex Morgan");
-  });
-
-  it("stays resolved when an application is withdrawn", () => {
-    const issue = Issue.notStarted(key, journey);
-    issue.apply("start", two, actor);
-    issue.apply("resolve", membership("A", "B", "C"), actor);
-
-    expect(issue.statusFor(two)).toBe("RESOLVED");
+    expect(issue.history.at(-1).type).toBe("REOPEN");
   });
 
   it("assigns only an eligible user", () => {

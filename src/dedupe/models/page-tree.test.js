@@ -39,8 +39,8 @@ describe("PageTree", () => {
     const { pages } = compile(fixture);
 
     expect(pages.resolve([]).page.id).toBe("summary");
-    expect(pages.resolve(["issues", "T", "resolve"])).toMatchObject({
-      page: { id: "resolve" },
+    expect(pages.resolve(["issues", "T", "complete"])).toMatchObject({
+      page: { id: "complete" },
       token: "T",
     });
     expect(pages.resolve(["issues"])).toBeNull();
@@ -123,7 +123,7 @@ describe("PageTree", () => {
     ],
     [
       "a command page outside an issue",
-      (p) => (p.resolve.parent = "summary"),
+      (p) => (p.complete.parent = "summary"),
       "a command page cannot sit below a issue-list page",
     ],
     [
@@ -134,8 +134,12 @@ describe("PageTree", () => {
     [
       "two pages for one command",
       (p) =>
-        (p.confirm = { type: "command", parent: "issues", command: "resolve" }),
-      "resolve already has page resolve",
+        (p.confirm = {
+          type: "command",
+          parent: "issues",
+          command: "complete",
+        }),
+      "complete already has page complete",
     ],
   ])("refuses %s", (_name, change, message) => {
     const config = withChange(change);

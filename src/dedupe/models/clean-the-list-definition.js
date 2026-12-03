@@ -42,9 +42,16 @@ const contentComponents = new Set([
   "line-break",
 ]);
 // What a page's `title` and `content` read with `@.`, by the page's type.
-const issuePageFields = ["title", "name", "status", "assignee", "applications"];
+const issuePageFields = [
+  "title",
+  "name",
+  "label",
+  "status",
+  "assignee",
+  "applications",
+];
 export const pageContentFields = Object.freeze({
-  "issue-list": new Set(["total", "resolved"]),
+  "issue-list": new Set(["total", "completed"]),
   issue: new Set(issuePageFields),
   command: new Set(issuePageFields),
   assign: new Set(),
@@ -283,8 +290,10 @@ const checkPageContent = (pages) => {
   for (const page of pages.all) {
     const fields = pageContentFields[page.type];
     const location = `pages.${page.id}`;
-    if (page.config.title !== undefined) {
-      checkText(page.config.title, fields, `${location}.title`);
+    for (const prop of ["title", "caption"]) {
+      if (page.config[prop] !== undefined) {
+        checkText(page.config[prop], fields, `${location}.${prop}`);
+      }
     }
     if (page.config.content) {
       if (/"html"\s*:/.test(JSON.stringify(page.config.content))) {

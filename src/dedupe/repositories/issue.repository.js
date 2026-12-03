@@ -12,7 +12,6 @@ const toIssue = (key, journey, doc) =>
         journey,
         status: doc.status,
         assignee: doc.assignee,
-        resolvedCaseRefs: doc.resolvedCaseRefs,
         history: doc.history,
         version: doc.version,
       })
@@ -55,7 +54,6 @@ export const findIssue = async (key, page, session) =>
 const fields = (issue) => ({
   status: issue.status,
   assignee: issue.assignee,
-  resolvedCaseRefs: issue.resolvedCaseRefs,
   history: issue.history,
   updatedAt: new Date(),
 });
