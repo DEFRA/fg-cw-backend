@@ -1,29 +1,20 @@
 import Joi from "joi";
 import {
-  assignIssuesUseCase,
-  viewAssignIssuesUseCase,
-} from "../use-cases/assign-issues.use-case.js";
+  submitPageUseCase,
+  viewPageUseCase,
+} from "../use-cases/clean-the-list-pages.use-case.js";
+import { viewCaseTypeNavigationUseCase } from "../use-cases/view-clean-the-list.use-case.js";
 import {
-  updateIssueUseCase,
-  viewIssueFormUseCase,
-} from "../use-cases/update-issue.use-case.js";
-import {
-  viewCaseTypeNavigationUseCase,
-  viewCleanTheListUseCase,
-  viewIssueUseCase,
-} from "../use-cases/view-clean-the-list.use-case.js";
-import {
-  assignPayload,
-  assignQuery,
-  issueActionParams,
-  issueActionPayload,
-  issueFormParams,
-  issueParams,
   pageParams,
+  pagePathParams,
+  pagePayload,
+  pageQuery,
 } from "../schemas/clean-the-list-request.schema.js";
 
+// The tab, and every page configured below it. Which pages exist and what
+// each does come from the case type's configuration, so there is one route
+// for reading and one for changing rather than one per page.
 const page = "/types/{caseType}/pages/{pageKey}";
-const issue = `${page}/issues/{issueKey}`;
 
 const user = (request) => request.auth.credentials.user;
 
@@ -36,6 +27,14 @@ const options = (description, validate) => ({
   description,
   validate,
 });
+
+const view = (request) =>
+  viewPageUseCase({
+    ...request.params,
+    path: request.params.path ?? "",
+    query: request.query,
+    user: user(request),
+  });
 
 export const cleanTheListRoutes = [
   {
@@ -53,71 +52,35 @@ export const cleanTheListRoutes = [
   {
     method: "GET",
     path: page,
-    options: options("View Clean the list", { params: pageParams }),
-    handler: (request) =>
-      viewCleanTheListUseCase({ ...request.params, user: user(request) }),
-  },
-  {
-    method: "GET",
-    path: issue,
-    options: options("View a Clean the list issue", { params: issueParams }),
-    handler: (request) =>
-      viewIssueUseCase({ ...request.params, user: user(request) }),
-  },
-  {
-    method: "GET",
-    path: `${issue}/{action}`,
-    options: options("View an issue's contact or resolve form", {
-      params: issueFormParams,
+    options: options("View a case list page (the tab)", {
+      params: pageParams,
+      query: pageQuery,
     }),
-    handler: (request) =>
-      viewIssueFormUseCase({ ...request.params, user: user(request) }),
+    handler: view,
+  },
+  {
+    method: "GET",
+    path: `${page}/{path*}`,
+    options: options("View a configured page below a case list tab", {
+      params: pagePathParams,
+      query: pageQuery,
+    }),
+    handler: view,
   },
   {
     method: "POST",
-    path: `${issue}/{action}`,
-    options: options("Start, contact or resolve an issue", {
-      params: issueActionParams,
-      payload: issueActionPayload,
+    path: `${page}/{path*}`,
+    options: options("Change issues from a configured page", {
+      params: pagePathParams,
+      payload: pagePayload,
     }),
     handler: async (request, h) =>
       reply(
         h,
-        await updateIssueUseCase({
+        await submitPageUseCase({
           ...request.params,
-          payload: request.payload,
-          user: user(request),
-        }),
-      ),
-  },
-  {
-    method: "GET",
-    path: `${page}/assignments`,
-    options: options("Choose who to assign issues to", {
-      params: pageParams,
-      query: assignQuery,
-    }),
-    handler: (request) =>
-      viewAssignIssuesUseCase({
-        ...request.params,
-        issues: request.query.issue,
-        user: user(request),
-      }),
-  },
-  {
-    method: "POST",
-    path: `${page}/assignments`,
-    options: options("Assign issues", {
-      params: pageParams,
-      payload: assignPayload,
-    }),
-    handler: async (request, h) =>
-      reply(
-        h,
-        await assignIssuesUseCase({
-          ...request.params,
-          issues: request.payload.issues,
-          assigneeId: request.payload.assigneeId,
+          path: request.params.path ?? "",
+          payload: request.payload ?? {},
           user: user(request),
         }),
       ),

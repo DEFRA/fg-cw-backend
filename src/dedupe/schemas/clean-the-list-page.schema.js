@@ -51,6 +51,8 @@ const table = Joi.object({
 });
 
 const statusCode = Joi.string().pattern(/^[A-Z][A-Z0-9_]*$/);
+const commandName = Joi.string().valid("start", "contact", "resolve");
+const pageId = Joi.string().pattern(/^[a-z][a-z0-9-]*$/);
 
 // Which statuses a command accepts and the status it moves the issue to.
 const command = {
@@ -79,53 +81,90 @@ export const cleanTheListConfigurationSchema = Joi.object({
     .required(),
   // Shown beside the key wherever one issue is named, such as a business name.
   issueName: fieldValue,
-  summary: table.required(),
-  issue: table.required(),
   // The journey rules. They are checked as a graph when the workflow is
   // built (IssueJourney), not only for shape.
-  statuses: Joi.array()
-    .items(
+  journey: Joi.object({
+    statuses: Joi.array()
+      .items(
+        Joi.object({
+          code: statusCode.required(),
+          text: Joi.string().required(),
+          colour: Joi.string().required(),
+        }),
+      )
+      .min(2)
+      .unique("code")
+      .required(),
+    initialStatus: statusCode.required(),
+    resolvedStatus: statusCode.required(),
+    // Where the system moves a resolved issue when a new live application
+    // joins it. The assignee is kept.
+    recheckStatus: statusCode.required(),
+    // The buttons each status offers, in order. The first is the primary one.
+    actions: Joi.object()
+      .pattern(
+        statusCode,
+        Joi.array().items(
+          Joi.object({
+            text: Joi.string().required(),
+            command: commandName.required(),
+            variant: Joi.string().valid("secondary"),
+          }),
+        ),
+      )
+      .required(),
+    commands: Joi.object({
+      start: Joi.object(command).required(),
+      contact: Joi.object(command).required(),
+      resolve: Joi.object(command).required(),
+    }).required(),
+  }).required(),
+  // The pages, by id. The id is the page's URL segment. Which pages exist,
+  // how they nest and where rows link are checked as a tree when the
+  // workflow is built (PageTree); code builds every URL.
+  pages: Joi.object()
+    .pattern(
+      pageId,
       Joi.object({
-        code: statusCode.required(),
-        text: Joi.string().required(),
-        colour: Joi.string().required(),
+        type: Joi.string()
+          .valid("issue-list", "issue", "assign", "command")
+          .required(),
+        parent: pageId,
+        table: table.when("type", {
+          is: Joi.valid("issue-list", "issue"),
+          then: Joi.required(),
+          otherwise: Joi.forbidden(),
+        }),
+        // Where each row links: another page by id, or a case page by name.
+        rowLink: Joi.object({ page: pageId, case: Joi.string() }).xor(
+          "page",
+          "case",
+        ),
+        // Where the issues selected on a list go.
+        select: Joi.object({
+          page: pageId.required(),
+          text: Joi.string().required(),
+        }),
+        // An assign page: who can be assigned issues, the workflow's roles
+        // when left out. Separate from the tab's roles, which decide who
+        // sees the page.
+        requiredRoles: requiredRolesSchema.when("type", {
+          is: "assign",
+          otherwise: Joi.forbidden(),
+        }),
+        command: commandName.when("type", {
+          is: "command",
+          then: Joi.required(),
+          otherwise: Joi.forbidden(),
+        }),
+        // The contact page: the case note added to every case on the
+        // issue, one line per entry. Lines read the form with `@.crmId` and
+        // `@.note`; an empty line is left out.
+        caseNote: Joi.array().items(Joi.string()).min(1),
       }),
     )
-    .min(2)
-    .unique("code")
+    .min(1)
     .required(),
-  initialStatus: statusCode.required(),
-  resolvedStatus: statusCode.required(),
-  // Where the system moves a resolved issue when a new live application
-  // joins it. The assignee is kept.
-  recheckStatus: statusCode.required(),
-  // The buttons each status offers, in order. The first is the primary one.
-  actions: Joi.object()
-    .pattern(
-      statusCode,
-      Joi.array().items(
-        Joi.object({
-          text: Joi.string().required(),
-          command: Joi.string().valid("start", "contact", "resolve").required(),
-          variant: Joi.string().valid("secondary"),
-        }),
-      ),
-    )
-    .required(),
-  start: Joi.object(command).required(),
-  resolve: Joi.object(command).required(),
-  assign: Joi.object({
-    // Who can be assigned issues; the workflow's roles when left out.
-    // Separate from the page's own roles, which decide who sees the page.
-    requiredRoles: requiredRolesSchema.optional(),
-  }).default({}),
-  contact: Joi.object({
-    ...command,
-    // The case note added to every case on the issue, one line per entry.
-    // Lines read the form with `@.crmId` and `@.note`; an empty line is left
-    // out, so an optional note adds nothing when it is blank.
-    caseNote: Joi.array().items(Joi.string()).min(1).required(),
-  }).required(),
 });
 
 export const caseListPagesSchema = Joi.object({

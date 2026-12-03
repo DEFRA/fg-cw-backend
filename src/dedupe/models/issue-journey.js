@@ -57,8 +57,8 @@ export class IssueJourney {
         commands.map((command) => [
           command,
           {
-            allowedStatuses: config[command].allowedStatuses,
-            resultStatus: config[command].resultStatus,
+            allowedStatuses: config.commands[command].allowedStatuses,
+            resultStatus: config.commands[command].resultStatus,
           },
         ]),
       ),
@@ -168,6 +168,12 @@ export class IssueJourney {
 
   actionsIn(status) {
     return this.actions[status] ?? [];
+  }
+
+  isOffered(command) {
+    return Object.values(this.actions).some((actions) =>
+      actions.some((action) => action.command === command),
+    );
   }
 
   isResolved(status) {

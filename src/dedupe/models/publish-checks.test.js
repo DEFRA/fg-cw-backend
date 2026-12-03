@@ -26,7 +26,7 @@ describe("Publishing a Clean the list page", () => {
   it("refuses a version whose journey could strand an issue", () => {
     expect(() =>
       publish((c) => {
-        c.actions.RECHECK_REQUIRED = [];
+        c.journey.actions.RECHECK_REQUIRED = [];
       }),
     ).toThrow(
       /Invalid Workflow "water-management": case list page "clean-the-list": .*RECHECK_REQUIRED has no action leading out of it/,

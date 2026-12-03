@@ -40,19 +40,21 @@ describe("CleanTheListDefinition", () => {
     expect(definition.keys).toEqual([
       { name: "sbi", label: "SBI", path: "payload.identifiers.sbi" },
     ]);
-    expect(definition.payloadPaths).toEqual([
+    expect([...definition.payloadPaths].sort()).toEqual([
       "payload.answers.applicant.business.name",
-      "payload.answers.totalGrantValue",
+      "payload.answers.project.items.pipework",
+      "payload.answers.project.items.reservoir",
+      "payload.answers.project.items.storageTank",
+      "payload.answers.project.items.waterSource",
       "payload.answers.project.location.easting",
       "payload.answers.project.location.northing",
       "payload.answers.score",
-      "payload.answers.project.items.reservoir",
-      "payload.answers.project.items.storageTank",
-      "payload.answers.project.items.pipework",
-      "payload.answers.project.items.waterSource",
+      "payload.answers.totalGrantValue",
     ]);
-    expect(definition.summary.sort).toEqual([{ field: "sbi", direction: 1 }]);
-    expect(definition.issue.fields.submitted).toEqual({
+    expect(definition.pages.root.table.sort).toEqual([
+      { field: "sbi", direction: 1 },
+    ]);
+    expect(definition.pages.get("issues").table.fields.submitted).toEqual({
       source: { kind: "path", path: "createdAt" },
     });
     expect(() => definition.assertFits(workflow)).not.toThrow();
@@ -61,12 +63,12 @@ describe("CleanTheListDefinition", () => {
   it("lets an application's row read its issue, with the same functions", () => {
     const definition = CleanTheListDefinition.compile(
       withChange((c) => {
-        c.issue.fields.issueStatus = "@.issue.status.text";
-        c.issue.fields.others = "function:count(@.issue.cases)";
+        c.pages.issues.table.fields.issueStatus = "@.issue.status.text";
+        c.pages.issues.table.fields.others = "function:count(@.issue.cases)";
       }),
     );
 
-    expect(definition.issue.fields.others.source).toEqual({
+    expect(definition.pages.get("issues").table.fields.others.source).toEqual({
       kind: "call",
       name: "count",
       collection: "issue.cases",
@@ -76,88 +78,90 @@ describe("CleanTheListDefinition", () => {
   it.each([
     [
       "an unknown function",
-      (c) => (c.summary.fields.sbi = "function:avg(@.cases)"),
+      (c) => (c.pages.summary.table.fields.sbi = "function:avg(@.cases)"),
       "unknown or malformed function",
     ],
     [
       "a collection the row does not have",
-      (c) => (c.issue.fields.caseRef = "function:count(@.cases)"),
+      (c) => (c.pages.issues.table.fields.caseRef = "function:count(@.cases)"),
       "unknown collection @.cases",
     ],
     [
       "an application value on the summary",
-      (c) => (c.summary.fields.sbi = "@.caseRef"),
+      (c) => (c.pages.summary.table.fields.sbi = "@.caseRef"),
       "unknown value @.caseRef",
     ],
     [
       "an unknown issue value on the issue page",
-      (c) => (c.issue.fields.caseRef = "@.issue.version"),
+      (c) => (c.pages.issues.table.fields.caseRef = "@.issue.version"),
       "unknown value @.issue.version",
     ],
     [
       "a cell reading an undeclared field",
-      (c) => (c.summary.rows[1].text = "@.caseRef"),
+      (c) => (c.pages.summary.table.rows[1].text = "@.caseRef"),
       "unknown field @.caseRef",
     ],
     [
       "a reference joined to other text",
-      (c) => (c.issue.rows[2].text = "@.score%"),
+      (c) => (c.pages.issues.table.rows[2].text = "@.score%"),
       "put spaces around a reference",
     ],
     [
       "a cell reading the case directly",
-      (c) => (c.summary.rows[1].text = "$.payload.answers.score"),
+      (c) => (c.pages.summary.table.rows[1].text = "$.payload.answers.score"),
       "cells can only read the row's fields",
     ],
     [
       "an unknown format",
-      (c) => (c.issue.rows[3].format = "currency"),
+      (c) => (c.pages.issues.table.rows[3].format = "currency"),
       "unknown format currency",
     ],
     [
       "an unknown component",
-      (c) => (c.issue.rows[0].component = "case-status"),
+      (c) => (c.pages.issues.table.rows[0].component = "case-status"),
       "unknown component case-status",
     ],
     [
       "a component the platform does not have",
-      (c) => (c.issue.rows[4].component = "key-value-list"),
+      (c) => (c.pages.issues.table.rows[4].component = "key-value-list"),
       "unknown component key-value-list",
     ],
     [
       "a condition that is not one field",
       (c) =>
-        (c.issue.rows[4].items[0].condition = "jsonata:$exists(@.reservoir)"),
+        (c.pages.issues.table.rows[4].items[0].condition =
+          "jsonata:$exists(@.reservoir)"),
       "a condition must be one @. field",
     ],
     [
       "a condition on an undeclared field",
-      (c) => (c.issue.rows[4].items[0].condition = "@.missing"),
+      (c) => (c.pages.issues.table.rows[4].items[0].condition = "@.missing"),
       "unknown field @.missing",
     ],
     [
       "a nested data reference",
-      (c) => (c.issue.rows[1].rowsRef = "$.payload.answers.parcels[*]"),
+      (c) =>
+        (c.pages.issues.table.rows[1].rowsRef = "$.payload.answers.parcels[*]"),
       "rowsRef is not available here",
     ],
     [
       "a head that does not match the rows",
-      (c) => c.issue.head.pop(),
+      (c) => c.pages.issues.table.head.pop(),
       "head and rows need one entry per column",
     ],
     [
       "a note template with a reference joined to another",
-      (c) => (c.contact.caseNote[1] = "CRM ID: @.crmId@.noteSuffix"),
+      (c) => (c.pages.contact.caseNote[1] = "CRM ID: @.crmId@.noteSuffix"),
       "put spaces around a reference",
     ],
     [
       "a note template reading something the form does not have",
-      (c) => (c.contact.caseNote[1] = "CRM ID: @.caseRef"),
+      (c) => (c.pages.contact.caseNote[1] = "CRM ID: @.caseRef"),
       "unknown field @.caseRef",
     ],
     [
       "an unknown sort field",
-      (c) => (c.issue.sort[0].field = "missing"),
+      (c) => (c.pages.issues.table.sort[0].field = "missing"),
       "unknown field missing",
     ],
   ])("refuses %s", (_name, change, message) => {

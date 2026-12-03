@@ -2,6 +2,7 @@ import { formatFunctions, parseFormatString } from "../../common/format.js";
 import { cleanTheListConfigurationSchema } from "../schemas/clean-the-list-page.schema.js";
 import { InvalidDefinitionError } from "./dedupe-errors.js";
 import { IssueJourney } from "./issue-journey.js";
+import { PageTree } from "./page-tree.js";
 
 // The grant's Clean the list configuration, checked once and compiled into
 // plain metadata. Nothing executable is produced.
@@ -236,15 +237,21 @@ const compileTable = (table, subject, payload, location) => {
       direction: entry.order === "ascending" ? 1 : -1,
     };
   });
-  return { fields, head: table.head, rows: table.rows, sort };
+  // Whether a cell shows the row link, which the page must then define.
+  const usesHref = /(^|[\s"])@\.href([\s"]|$)/.test(
+    JSON.stringify([table.head, table.rows]),
+  );
+  return { fields, head: table.head, rows: table.rows, sort, usesHref };
 };
 
 // What the customer contact form offers a case note template.
 const contactFields = new Set(["crmId", "note"]);
 
-const compileCaseNote = (lines) => {
+const compileCaseNote = (pages) => {
+  const page = pages.commandPage("contact");
+  const lines = page?.config.caseNote ?? [];
   lines.forEach((line, index) =>
-    checkText(line, contactFields, `contact.caseNote[${index}]`),
+    checkText(line, contactFields, `pages.${page.id}.caseNote[${index}]`),
   );
   return lines;
 };
@@ -255,21 +262,17 @@ export class CleanTheListDefinition {
     keys,
     issueName,
     payloadPaths,
-    summary,
-    issue,
-    caseNote,
-    assign,
+    pages,
     journey,
+    caseNote,
   }) {
     this.scope = scope;
     this.keys = keys;
     this.issueName = issueName;
     this.payloadPaths = payloadPaths;
-    this.summary = summary;
-    this.issue = issue;
-    this.caseNote = caseNote;
-    this.assign = assign;
+    this.pages = pages;
     this.journey = journey;
+    this.caseNote = caseNote;
   }
 
   static compile(configuration) {
@@ -284,7 +287,17 @@ export class CleanTheListDefinition {
     }));
     const keyNames = new Set(keys.map((key) => key.name));
     const payload = new PayloadPaths();
-    const issueRows = issueSubject(keyNames);
+    const subjects = {
+      issue: issueSubject(keyNames),
+      application: caseSubject(keyNames),
+    };
+    const journey = IssueJourney.compile(config.journey);
+    const pages = PageTree.compile(
+      config.pages,
+      journey,
+      (table, rows, location) =>
+        compileTable(table, subjects[rows], payload, location),
+    );
 
     return new CleanTheListDefinition({
       scope: config.scope,
@@ -292,18 +305,16 @@ export class CleanTheListDefinition {
       issueName:
         config.issueName === undefined
           ? null
-          : compileField(config.issueName, issueRows, payload, "issueName"),
-      summary: compileTable(config.summary, issueRows, payload, "summary"),
-      issue: compileTable(
-        config.issue,
-        caseSubject(keyNames),
-        payload,
-        "issue",
-      ),
+          : compileField(
+              config.issueName,
+              subjects.issue,
+              payload,
+              "issueName",
+            ),
+      pages,
+      journey,
+      caseNote: compileCaseNote(pages),
       payloadPaths: payload.all,
-      caseNote: compileCaseNote(config.contact.caseNote),
-      assign: { requiredRoles: config.assign.requiredRoles ?? null },
-      journey: IssueJourney.compile(config),
     });
   }
 

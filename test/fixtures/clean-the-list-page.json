@@ -20,330 +20,376 @@
         }
       ],
       "issueName": "function:first(@.cases, '@.payload.answers.applicant.business.name')",
-      "summary": {
-        "fields": {
-          "sbi": "@.key.sbi",
-          "applications": "function:count(@.cases)",
-          "totalValue": {
-            "value": "function:sum(@.cases, '@.payload.answers.totalGrantValue')",
-            "format": "pounds"
-          },
-          "assignee": "@.assignee.name",
-          "status": "@.status"
-        },
-        "head": [
+      "journey": {
+        "statuses": [
           {
-            "text": "Issue"
+            "code": "NOT_STARTED",
+            "text": "Not started",
+            "colour": "blue"
           },
           {
-            "text": "Who"
+            "code": "IN_PROGRESS",
+            "text": "In progress",
+            "colour": "light-blue"
           },
           {
-            "text": "Status"
+            "code": "CONTACTED_CUSTOMER",
+            "text": "Contacted customer",
+            "colour": "yellow"
+          },
+          {
+            "code": "RESOLVED",
+            "text": "Resolved",
+            "colour": "green"
+          },
+          {
+            "code": "RECHECK_REQUIRED",
+            "text": "Recheck required",
+            "colour": "orange"
           }
         ],
-        "rows": [
-          {
-            "component": "container",
-            "items": [
+        "initialStatus": "NOT_STARTED",
+        "resolvedStatus": "RESOLVED",
+        "recheckStatus": "RECHECK_REQUIRED",
+        "actions": {
+          "NOT_STARTED": [
+            {
+              "text": "Set to In progress",
+              "command": "start"
+            }
+          ],
+          "IN_PROGRESS": [
+            {
+              "text": "Contact customer",
+              "command": "contact"
+            },
+            {
+              "text": "Mark as resolved",
+              "command": "resolve",
+              "variant": "secondary"
+            }
+          ],
+          "CONTACTED_CUSTOMER": [
+            {
+              "text": "Mark as resolved",
+              "command": "resolve"
+            }
+          ],
+          "RECHECK_REQUIRED": [
+            {
+              "text": "Contact customer",
+              "command": "contact"
+            },
+            {
+              "text": "Mark as resolved",
+              "command": "resolve",
+              "variant": "secondary"
+            }
+          ],
+          "RESOLVED": []
+        },
+        "commands": {
+          "start": {
+            "allowedStatuses": [
+              "NOT_STARTED"
+            ],
+            "resultStatus": "IN_PROGRESS"
+          },
+          "contact": {
+            "allowedStatuses": [
+              "IN_PROGRESS",
+              "RECHECK_REQUIRED"
+            ],
+            "resultStatus": "CONTACTED_CUSTOMER"
+          },
+          "resolve": {
+            "allowedStatuses": [
+              "IN_PROGRESS",
+              "CONTACTED_CUSTOMER",
+              "RECHECK_REQUIRED"
+            ],
+            "resultStatus": "RESOLVED"
+          }
+        }
+      },
+      "pages": {
+        "summary": {
+          "type": "issue-list",
+          "table": {
+            "fields": {
+              "sbi": "@.key.sbi",
+              "applications": "function:count(@.cases)",
+              "totalValue": {
+                "value": "function:sum(@.cases, '@.payload.answers.totalGrantValue')",
+                "format": "pounds"
+              },
+              "assignee": "@.assignee.name",
+              "status": "@.status"
+            },
+            "head": [
+              {
+                "text": "Issue"
+              },
+              {
+                "text": "Who"
+              },
+              {
+                "text": "Status"
+              }
+            ],
+            "rows": [
+              {
+                "component": "container",
+                "items": [
+                  {
+                    "component": "url",
+                    "text": "SBI @.sbi",
+                    "href": "@.href"
+                  },
+                  {
+                    "component": "hint",
+                    "text": "@.applications applications, @.totalValue"
+                  }
+                ]
+              },
+              {
+                "component": "text",
+                "text": "@.assignee"
+              },
+              {
+                "component": "status",
+                "text": "@.status.text",
+                "colour": "@.status.colour"
+              }
+            ],
+            "sort": [
+              {
+                "field": "sbi",
+                "order": "ascending"
+              }
+            ]
+          },
+          "rowLink": {
+            "page": "issues"
+          },
+          "select": {
+            "page": "assign",
+            "text": "Reassign issues"
+          }
+        },
+        "issues": {
+          "type": "issue",
+          "parent": "summary",
+          "table": {
+            "fields": {
+              "caseRef": "@.caseRef",
+              "easting": "@.payload.answers.project.location.easting",
+              "northing": "@.payload.answers.project.location.northing",
+              "score": "@.payload.answers.score",
+              "value": "@.payload.answers.totalGrantValue",
+              "reservoir": "@.payload.answers.project.items.reservoir",
+              "tank": "@.payload.answers.project.items.storageTank",
+              "pipework": "@.payload.answers.project.items.pipework",
+              "source": "@.payload.answers.project.items.waterSource",
+              "submitted": "@.createdAt",
+              "status": "@.status"
+            },
+            "head": [
+              {
+                "text": "Case ID"
+              },
+              {
+                "text": "Location"
+              },
+              {
+                "text": "Score (%)"
+              },
+              {
+                "text": "Grant value"
+              },
+              {
+                "text": "Items"
+              },
+              {
+                "text": "Date"
+              },
+              {
+                "text": "Status"
+              }
+            ],
+            "rows": [
               {
                 "component": "url",
-                "text": "SBI @.sbi",
+                "text": "@.caseRef",
                 "href": "@.href"
               },
               {
-                "component": "hint",
-                "text": "@.applications applications, @.totalValue"
-              }
-            ]
-          },
-          {
-            "component": "text",
-            "text": "@.assignee"
-          },
-          {
-            "component": "status",
-            "text": "@.status.text",
-            "colour": "@.status.colour"
-          }
-        ],
-        "sort": [
-          {
-            "field": "sbi",
-            "order": "ascending"
-          }
-        ]
-      },
-      "issue": {
-        "fields": {
-          "caseRef": "@.caseRef",
-          "easting": "@.payload.answers.project.location.easting",
-          "northing": "@.payload.answers.project.location.northing",
-          "score": "@.payload.answers.score",
-          "value": "@.payload.answers.totalGrantValue",
-          "reservoir": "@.payload.answers.project.items.reservoir",
-          "tank": "@.payload.answers.project.items.storageTank",
-          "pipework": "@.payload.answers.project.items.pipework",
-          "source": "@.payload.answers.project.items.waterSource",
-          "submitted": "@.createdAt",
-          "status": "@.status"
-        },
-        "head": [
-          {
-            "text": "Case ID"
-          },
-          {
-            "text": "Location"
-          },
-          {
-            "text": "Score (%)"
-          },
-          {
-            "text": "Grant value"
-          },
-          {
-            "text": "Items"
-          },
-          {
-            "text": "Date"
-          },
-          {
-            "text": "Status"
-          }
-        ],
-        "rows": [
-          {
-            "component": "url",
-            "text": "@.caseRef",
-            "href": "@.href"
-          },
-          {
-            "component": "container",
-            "items": [
-              {
-                "component": "paragraph",
-                "classes": "govuk-body govuk-!-margin-bottom-1",
+                "component": "container",
                 "items": [
                   {
-                    "component": "text",
-                    "text": "E: ",
-                    "classes": "govuk-!-font-weight-bold"
+                    "component": "paragraph",
+                    "classes": "govuk-body govuk-!-margin-bottom-1",
+                    "items": [
+                      {
+                        "component": "text",
+                        "text": "E: ",
+                        "classes": "govuk-!-font-weight-bold"
+                      },
+                      {
+                        "component": "text",
+                        "text": "@.easting"
+                      }
+                    ]
                   },
                   {
-                    "component": "text",
-                    "text": "@.easting"
+                    "component": "paragraph",
+                    "classes": "govuk-body govuk-!-margin-bottom-1",
+                    "items": [
+                      {
+                        "component": "text",
+                        "text": "N: ",
+                        "classes": "govuk-!-font-weight-bold"
+                      },
+                      {
+                        "component": "text",
+                        "text": "@.northing"
+                      }
+                    ]
                   }
                 ]
               },
               {
-                "component": "paragraph",
-                "classes": "govuk-body govuk-!-margin-bottom-1",
+                "component": "text",
+                "text": "@.score",
+                "format": "percentage"
+              },
+              {
+                "component": "text",
+                "text": "@.value",
+                "format": "pounds"
+              },
+              {
+                "component": "container",
                 "items": [
                   {
-                    "component": "text",
-                    "text": "N: ",
-                    "classes": "govuk-!-font-weight-bold"
+                    "component": "conditional",
+                    "condition": "@.reservoir",
+                    "whenTrue": {
+                      "component": "paragraph",
+                      "classes": "govuk-body govuk-!-margin-bottom-1",
+                      "items": [
+                        {
+                          "component": "text",
+                          "text": "Reservoir: ",
+                          "classes": "govuk-!-font-weight-bold"
+                        },
+                        {
+                          "component": "text",
+                          "text": "@.reservoir"
+                        }
+                      ]
+                    }
                   },
                   {
-                    "component": "text",
-                    "text": "@.northing"
+                    "component": "conditional",
+                    "condition": "@.tank",
+                    "whenTrue": {
+                      "component": "paragraph",
+                      "classes": "govuk-body govuk-!-margin-bottom-1",
+                      "items": [
+                        {
+                          "component": "text",
+                          "text": "Storage tank: ",
+                          "classes": "govuk-!-font-weight-bold"
+                        },
+                        {
+                          "component": "text",
+                          "text": "@.tank"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "component": "conditional",
+                    "condition": "@.pipework",
+                    "whenTrue": {
+                      "component": "paragraph",
+                      "classes": "govuk-body govuk-!-margin-bottom-1",
+                      "items": [
+                        {
+                          "component": "text",
+                          "text": "Pipework: ",
+                          "classes": "govuk-!-font-weight-bold"
+                        },
+                        {
+                          "component": "text",
+                          "text": "@.pipework"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "component": "conditional",
+                    "condition": "@.source",
+                    "whenTrue": {
+                      "component": "paragraph",
+                      "classes": "govuk-body govuk-!-margin-bottom-1",
+                      "items": [
+                        {
+                          "component": "text",
+                          "text": "Water source: ",
+                          "classes": "govuk-!-font-weight-bold"
+                        },
+                        {
+                          "component": "text",
+                          "text": "@.source"
+                        }
+                      ]
+                    }
                   }
                 ]
+              },
+              {
+                "component": "text",
+                "text": "@.submitted",
+                "format": "formatDate"
+              },
+              {
+                "component": "status",
+                "text": "@.status.text",
+                "colour": "@.status.colour"
+              }
+            ],
+            "sort": [
+              {
+                "field": "submitted",
+                "order": "ascending"
               }
             ]
           },
-          {
-            "component": "text",
-            "text": "@.score",
-            "format": "percentage"
-          },
-          {
-            "component": "text",
-            "text": "@.value",
-            "format": "pounds"
-          },
-          {
-            "component": "container",
-            "items": [
-              {
-                "component": "conditional",
-                "condition": "@.reservoir",
-                "whenTrue": {
-                  "component": "paragraph",
-                  "classes": "govuk-body govuk-!-margin-bottom-1",
-                  "items": [
-                    {
-                      "component": "text",
-                      "text": "Reservoir: ",
-                      "classes": "govuk-!-font-weight-bold"
-                    },
-                    {
-                      "component": "text",
-                      "text": "@.reservoir"
-                    }
-                  ]
-                }
-              },
-              {
-                "component": "conditional",
-                "condition": "@.tank",
-                "whenTrue": {
-                  "component": "paragraph",
-                  "classes": "govuk-body govuk-!-margin-bottom-1",
-                  "items": [
-                    {
-                      "component": "text",
-                      "text": "Storage tank: ",
-                      "classes": "govuk-!-font-weight-bold"
-                    },
-                    {
-                      "component": "text",
-                      "text": "@.tank"
-                    }
-                  ]
-                }
-              },
-              {
-                "component": "conditional",
-                "condition": "@.pipework",
-                "whenTrue": {
-                  "component": "paragraph",
-                  "classes": "govuk-body govuk-!-margin-bottom-1",
-                  "items": [
-                    {
-                      "component": "text",
-                      "text": "Pipework: ",
-                      "classes": "govuk-!-font-weight-bold"
-                    },
-                    {
-                      "component": "text",
-                      "text": "@.pipework"
-                    }
-                  ]
-                }
-              },
-              {
-                "component": "conditional",
-                "condition": "@.source",
-                "whenTrue": {
-                  "component": "paragraph",
-                  "classes": "govuk-body govuk-!-margin-bottom-1",
-                  "items": [
-                    {
-                      "component": "text",
-                      "text": "Water source: ",
-                      "classes": "govuk-!-font-weight-bold"
-                    },
-                    {
-                      "component": "text",
-                      "text": "@.source"
-                    }
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "component": "text",
-            "text": "@.submitted",
-            "format": "formatDate"
-          },
-          {
-            "component": "status",
-            "text": "@.status.text",
-            "colour": "@.status.colour"
+          "rowLink": {
+            "case": "case-details"
           }
-        ],
-        "sort": [
-          {
-            "field": "submitted",
-            "order": "ascending"
-          }
-        ]
-      },
-      "statuses": [
-        {
-          "code": "NOT_STARTED",
-          "text": "Not started",
-          "colour": "blue"
         },
-        {
-          "code": "IN_PROGRESS",
-          "text": "In progress",
-          "colour": "light-blue"
+        "assign": {
+          "type": "assign",
+          "parent": "summary"
         },
-        {
-          "code": "CONTACTED_CUSTOMER",
-          "text": "Contacted customer",
-          "colour": "yellow"
+        "contact": {
+          "type": "command",
+          "parent": "issues",
+          "command": "contact",
+          "caseNote": [
+            "Customer contacted",
+            "CRM ID: @.crmId",
+            "@.note"
+          ]
         },
-        {
-          "code": "RESOLVED",
-          "text": "Resolved",
-          "colour": "green"
-        },
-        {
-          "code": "RECHECK_REQUIRED",
-          "text": "Recheck required",
-          "colour": "orange"
+        "resolve": {
+          "type": "command",
+          "parent": "issues",
+          "command": "resolve"
         }
-      ],
-      "initialStatus": "NOT_STARTED",
-      "resolvedStatus": "RESOLVED",
-      "recheckStatus": "RECHECK_REQUIRED",
-      "actions": {
-        "NOT_STARTED": [
-          {
-            "text": "Set to In progress",
-            "command": "start"
-          }
-        ],
-        "IN_PROGRESS": [
-          {
-            "text": "Contact customer",
-            "command": "contact"
-          },
-          {
-            "text": "Mark as resolved",
-            "command": "resolve",
-            "variant": "secondary"
-          }
-        ],
-        "CONTACTED_CUSTOMER": [
-          {
-            "text": "Mark as resolved",
-            "command": "resolve"
-          }
-        ],
-        "RECHECK_REQUIRED": [
-          {
-            "text": "Contact customer",
-            "command": "contact"
-          },
-          {
-            "text": "Mark as resolved",
-            "command": "resolve",
-            "variant": "secondary"
-          }
-        ],
-        "RESOLVED": []
-      },
-      "start": {
-        "allowedStatuses": ["NOT_STARTED"],
-        "resultStatus": "IN_PROGRESS"
-      },
-      "contact": {
-        "allowedStatuses": ["IN_PROGRESS", "RECHECK_REQUIRED"],
-        "resultStatus": "CONTACTED_CUSTOMER",
-        "caseNote": ["Customer contacted", "CRM ID: @.crmId", "@.note"]
-      },
-      "resolve": {
-        "allowedStatuses": [
-          "IN_PROGRESS",
-          "CONTACTED_CUSTOMER",
-          "RECHECK_REQUIRED"
-        ],
-        "resultStatus": "RESOLVED"
       }
     }
   }

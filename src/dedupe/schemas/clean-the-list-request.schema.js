@@ -7,25 +7,13 @@ const code = Joi.string()
 
 export const pageParams = Joi.object({ caseType: code, pageKey: code });
 
-export const issueParams = pageParams.keys({
-  issueKey: Joi.string()
-    .pattern(/^[\w-]+$/)
+// The path below the tab: page ids and an issue token, resolved against the
+// configured page tree.
+export const pagePathParams = pageParams.keys({
+  path: Joi.string()
+    .pattern(/^[\w-]+(\/[\w-]+)*$/)
     .max(2048)
-    .required(),
-});
-
-export const issueFormParams = issueParams.keys({
-  action: Joi.string().valid("contact", "resolve").required(),
-});
-
-export const issueActionParams = issueParams.keys({
-  action: Joi.string().valid("start", "contact", "resolve").required(),
-});
-
-export const issueActionPayload = Joi.object({
-  version: Joi.number().integer().min(0).required(),
-  crmId: Joi.string().allow("").max(200),
-  note: Joi.string().allow("").max(5000),
+    .allow(""),
 });
 
 const issueTokens = Joi.array()
@@ -38,9 +26,15 @@ const issueTokens = Joi.array()
   .max(200)
   .default([]);
 
-export const assignQuery = Joi.object({ issue: issueTokens });
+export const pageQuery = Joi.object({ issue: issueTokens });
 
-export const assignPayload = Joi.object({
-  issues: issueTokens,
-  assigneeId: Joi.string().allow("").required(),
+// Every form a configured page can post. Which fields a page uses is decided
+// by its type; the use case checks what it needs.
+export const pagePayload = Joi.object({
+  version: Joi.number().integer().min(0),
+  command: Joi.string().valid("start", "contact", "resolve"),
+  crmId: Joi.string().allow("").max(200),
+  note: Joi.string().allow("").max(5000),
+  issue: issueTokens,
+  assignee: Joi.string().allow(""),
 });

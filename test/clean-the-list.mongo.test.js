@@ -57,10 +57,14 @@ describe("Clean the list against MongoDB", () => {
     const href = (await rowFor(sbi)).cells[0].items[0].href;
     return `${page}/issues/${href.split("/issues/")[1]}`;
   };
+  // Start has no page of its own, so it posts to the issue page; contact and
+  // resolve post to their configured pages below it.
   const act = async (sbi, action, payload = {}, status = 200) => {
     const path = await issuePath(sbi);
     const { version } = await get(path);
-    return call("POST", `${path}/${action}`, { version, ...payload }, status);
+    return action === "start"
+      ? call("POST", path, { version, command: action, ...payload }, status)
+      : call("POST", `${path}/${action}`, { version, ...payload }, status);
   };
 
   beforeAll(async () => {
@@ -176,7 +180,11 @@ describe("Clean the list against MongoDB", () => {
     expect(first[5].text).toBe("2 Nov 2026");
     expect(issue.table.rows[1][6]).toMatchObject({ component: "status" });
     expect(issue.actions).toEqual([
-      { form: expect.stringMatching(/\/start$/), text: "Set to In progress" },
+      {
+        form: expect.stringMatching(/\/issues\/[\w-]+$/),
+        command: "start",
+        text: "Set to In progress",
+      },
     ]);
   });
 
@@ -231,7 +239,7 @@ describe("Clean the list against MongoDB", () => {
     expect(after.status.text).toBe("Resolved");
     expect(after.actions).toEqual([]);
     // There is no manual re-open.
-    await act("244666513", "reopen", {}, 400);
+    await act("244666513", "reopen", {}, 404);
     const stored = await db.collection("dedupe_issues").findOne();
     expect(stored.history.map(({ type }) => type)).toEqual([
       "START",
@@ -242,7 +250,7 @@ describe("Clean the list against MongoDB", () => {
 
   it("refuses a change made against an out of date issue", async () => {
     const path = await issuePath("824231248");
-    await call("POST", `${path}/start`, { version: 0 });
+    await call("POST", path, { version: 0, command: "start" });
 
     const stale = await call("POST", `${path}/resolve`, { version: 0 }, 409);
 
@@ -260,9 +268,9 @@ describe("Clean the list against MongoDB", () => {
   it("needs a recheck when a live application joins a resolved issue", async () => {
     const [alex] = seed.colleagues;
     const token = (await rowFor("613048257")).select.value;
-    await call("POST", `${page}/assignments`, {
-      issues: [token],
-      assigneeId: alex.id,
+    await call("POST", `${page}/assign`, {
+      issue: [token],
+      assignee: alex.id,
     });
     await act("613048257", "start");
     await act("613048257", "resolve");
@@ -336,7 +344,7 @@ describe("Clean the list against MongoDB", () => {
       .map((row) => row.select.value);
 
     const form = await get(
-      `${page}/assignments?issue=${tokens[0]}&issue=${tokens[1]}`,
+      `${page}/assign?issue=${tokens[0]}&issue=${tokens[1]}`,
     );
     expect(form.title).toBe("Assign issues");
     expect(form.rows.map(({ issue }) => issue)).toEqual([
@@ -349,8 +357,8 @@ describe("Clean the list against MongoDB", () => {
 
     const none = await call(
       "POST",
-      `${page}/assignments`,
-      { issues: tokens, assigneeId: "" },
+      `${page}/assign`,
+      { issue: tokens, assignee: "" },
       400,
     );
     expect(none.data.assignee.errorMessage.text).toBe("Select a caseworker");
@@ -358,9 +366,9 @@ describe("Clean the list against MongoDB", () => {
       { text: "Select a caseworker", href: "#assignee" },
     ]);
 
-    const assigned = await call("POST", `${page}/assignments`, {
-      issues: tokens,
-      assigneeId: alex.id,
+    const assigned = await call("POST", `${page}/assign`, {
+      issue: tokens,
+      assignee: alex.id,
     });
     expect(assigned.notification).toEqual({
       variant: "success",
@@ -369,7 +377,7 @@ describe("Clean the list against MongoDB", () => {
     });
     const who = (await summaryRows()).map((row) => row.cells[1].text);
     expect(who).toEqual(["Alex Morgan", "Alex Morgan", "Not assigned"]);
-    expect((await get(`${page}/assignments?issue=${tokens[0]}`)).title).toBe(
+    expect((await get(`${page}/assign?issue=${tokens[0]}`)).title).toBe(
       "Reassign issue",
     );
   });
@@ -386,22 +394,22 @@ describe("Clean the list against MongoDB", () => {
       { code: CASE_TYPE },
       {
         $set: {
-          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.assign.requiredRoles`]:
+          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.pages.assign.requiredRoles`]:
             { allOf: [], anyOf: ["ROLE_WATER_MANAGEMENT_LEAD"] },
         },
       },
     );
     const token = (await summaryRows())[0].select.value;
 
-    const form = await get(`${page}/assignments?issue=${token}`);
+    const form = await get(`${page}/assign?issue=${token}`);
     expect(form.assignee.items.map(({ text }) => text)).toEqual([
       "",
       "Alex Morgan",
     ]);
     const refused = await call(
       "POST",
-      `${page}/assignments`,
-      { issues: [token], assigneeId: sam.id },
+      `${page}/assign`,
+      { issue: [token], assignee: sam.id },
       400,
     );
     expect(refused.data.assignee.errorMessage.text).toBe(
@@ -422,7 +430,7 @@ describe("Clean the list against MongoDB", () => {
 
     expect((await get(path)).actions).toEqual([]);
     expect((await summaryRows())[0].select).toBeUndefined();
-    await call("POST", `${path}/start`, { version: 0 }, 403);
+    await call("POST", path, { version: 0, command: "start" }, 403);
   });
 
   it("hides the tab from users without the page's roles", async () => {
@@ -447,6 +455,12 @@ describe("Clean the list against MongoDB", () => {
   it("answers 404 for an unknown issue or page", async () => {
     await call("GET", `${page}/issues/bm90LWEta2V5`, null, 404);
     await call("GET", `/types/${CASE_TYPE}/pages/other`, null, 404);
+    // Only paths the configured page tree defines exist.
+    const path = await issuePath("244666513");
+    await call("GET", `${path}/compare`, null, 404);
+    await call("GET", `${page}/issues`, null, 404);
+    await call("GET", `${page}/assign/extra`, null, 404);
+    await call("POST", page, { version: 0 }, 405);
   });
 
   it("only groups cases in the configured stage", async () => {

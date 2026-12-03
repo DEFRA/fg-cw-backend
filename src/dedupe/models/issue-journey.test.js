@@ -7,7 +7,7 @@ const fixture = JSON.parse(
   readFileSync(
     new URL("../../../test/fixtures/clean-the-list-page.json", import.meta.url),
   ),
-)["page-type"].configuration;
+)["page-type"].configuration.journey;
 
 const withChange = (change) => {
   const config = structuredClone(fixture);
@@ -32,12 +32,12 @@ describe("IssueJourney", () => {
   it.each([
     [
       "a resultStatus that is not a status",
-      (c) => (c.contact.resultStatus = "CONTACTED"),
+      (c) => (c.commands.contact.resultStatus = "CONTACTED"),
       "contact.resultStatus: CONTACTED is not one of the statuses",
     ],
     [
       "an allowedStatuses entry that is not a status",
-      (c) => c.resolve.allowedStatuses.push("DONE"),
+      (c) => c.commands.resolve.allowedStatuses.push("DONE"),
       "resolve.allowedStatuses[3]: DONE is not one of the statuses",
     ],
     [
@@ -67,7 +67,7 @@ describe("IssueJourney", () => {
     [
       "a status whose only action leads back to itself",
       (c) => {
-        c.contact.resultStatus = "IN_PROGRESS";
+        c.commands.contact.resultStatus = "IN_PROGRESS";
         c.actions.IN_PROGRESS = [{ text: "Contact", command: "contact" }];
       },
       "IN_PROGRESS has no action leading out of it",
@@ -75,10 +75,13 @@ describe("IssueJourney", () => {
     [
       "Resolved unreachable from Not started",
       (c) => {
-        c.resolve.allowedStatuses = ["RECHECK_REQUIRED"];
+        c.commands.resolve.allowedStatuses = ["RECHECK_REQUIRED"];
         c.actions.IN_PROGRESS = [{ text: "Contact", command: "contact" }];
         c.actions.CONTACTED_CUSTOMER = [{ text: "Start", command: "start" }];
-        c.start.allowedStatuses = ["NOT_STARTED", "CONTACTED_CUSTOMER"];
+        c.commands.start.allowedStatuses = [
+          "NOT_STARTED",
+          "CONTACTED_CUSTOMER",
+        ];
       },
       "RESOLVED cannot be reached from NOT_STARTED",
     ],
@@ -98,9 +101,12 @@ describe("IssueJourney", () => {
         delete c.actions.CONTACTED_CUSTOMER;
         c.actions.IN_PROGRESS = [{ text: "Resolve", command: "resolve" }];
         c.actions.RECHECK_REQUIRED = [{ text: "Resolve", command: "resolve" }];
-        c.contact.allowedStatuses = [];
-        c.contact.resultStatus = "IN_PROGRESS";
-        c.resolve.allowedStatuses = ["IN_PROGRESS", "RECHECK_REQUIRED"];
+        c.commands.contact.allowedStatuses = [];
+        c.commands.contact.resultStatus = "IN_PROGRESS";
+        c.commands.resolve.allowedStatuses = [
+          "IN_PROGRESS",
+          "RECHECK_REQUIRED",
+        ];
       }),
     );
 

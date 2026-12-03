@@ -27,13 +27,22 @@ export const caseStatusView = (code, status) => ({
 
 const encode = encodeURIComponent;
 
-// Frontend routes. The BFF owns them so the frontend never builds a URL.
+// Frontend routes. The BFF owns them so the frontend never builds a URL, and
+// a configuration never holds one: pages are named by id and the page tree
+// says where each sits.
 export const hrefs = {
   cases: (caseType) => `/case-types/${encode(caseType)}/cases`,
+  // The tab: the root page.
   page: ({ caseType, pageKey }) =>
     `/case-types/${encode(caseType)}/pages/${encode(pageKey)}`,
-  issue: (page, key) => `${hrefs.page(page)}/issues/${key.token}`,
-  assign: (page) => `${hrefs.page(page)}/assign`,
+  // Any configured page, with the issue's key where the page needs one.
+  to: (page, node, key) =>
+    [
+      hrefs.page(page),
+      ...page.definition.pages
+        .segmentsFor(node, key?.token)
+        .map((segment) => encode(segment)),
+    ].join("/"),
   case: (caseId) => `/cases/${caseId}`,
 };
 

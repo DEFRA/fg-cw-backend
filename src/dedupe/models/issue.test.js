@@ -14,7 +14,7 @@ const journey = IssueJourney.compile(
         import.meta.url,
       ),
     ),
-  )["page-type"].configuration,
+  )["page-type"].configuration.journey,
 );
 const key = new IssueKey("water-management", { sbi: "244666513" });
 const membership = (...caseRefs) => ({ caseRefs });

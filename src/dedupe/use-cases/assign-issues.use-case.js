@@ -8,14 +8,13 @@ import { saveIssue } from "../repositories/issue.repository.js";
 import { buildAssignViewModel } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
 import { hrefs, issueTitle } from "./dedupe-presentation.js";
-import { issueKeyFor, loadCleanTheList } from "./load-clean-the-list.js";
+import { issueKeyFor } from "./load-clean-the-list.js";
 import { loadIssue } from "./load-issues.js";
 
-// The page's assign.requiredRoles decide who can own its issues, otherwise
+// The assign page's requiredRoles decide who can own issues, otherwise
 // anyone who can work the case type.
-const eligibleUsers = (page) => {
-  const roles =
-    page.definition.assign.requiredRoles ?? page.workflow.requiredRoles;
+const eligibleUsers = (page, node) => {
+  const roles = node.config.requiredRoles ?? page.workflow.requiredRoles;
   return findAssigneesUseCase({
     allAppRoles: roles.allOf,
     anyAppRoles: roles.anyOf,
@@ -37,34 +36,35 @@ const assignedNotification = (page, entries) => {
   };
 };
 
+const tokensOf = (value) => unique([].concat(value ?? []));
+
 const loadSelected = async (page, tokens, session) => {
   const entries = [];
-  for (const token of unique(tokens)) {
+  for (const token of tokensOf(tokens)) {
     entries.push(await loadIssue(page, issueKeyFor(page, token), session));
   }
   return entries;
 };
 
-const render = async (command, page, form, error) =>
+const render = async ({ page, node }, command, issues, form, error) =>
   createPageResponse({
     user: command.user,
     data: buildAssignViewModel({
       page,
-      entries: await loadSelected(page, command.issues),
-      users: await eligibleUsers(page),
+      node,
+      entries: await loadSelected(page, issues),
+      users: await eligibleUsers(page, node),
       form,
       error,
     }),
   });
 
-export const viewAssignIssuesUseCase = async (command) => {
-  const page = await loadCleanTheList(command, { write: true });
-  return render(command, page);
-};
+export const viewAssignPage = (located, command) =>
+  render(located, command, command.query?.issue);
 
 const assign = async (command, session) => {
-  const page = await loadCleanTheList(command, { write: true });
-  const users = await eligibleUsers(page);
+  const { page, node } = command.located;
+  const users = await eligibleUsers(page, node);
   const by = { by: command.user.id, at: new Date().toISOString() };
   const entries = await loadSelected(page, command.issues, session);
   if (!entries.length) throw new IssueRuleError("Select at least one issue");
@@ -74,7 +74,7 @@ const assign = async (command, session) => {
     }
   }
   return {
-    redirect: hrefs.page(page),
+    redirect: hrefs.to(page, page.definition.pages.parentOf(node)),
     notification: assignedNotification(page, entries),
   };
 };
@@ -84,7 +84,10 @@ const audited = withAudit(
   dedupeAudit(auditActions.UPDATE_DEDUPE_ISSUE),
 );
 
-export const assignIssuesUseCase = async (command) => {
+export const assignIssues = async (located, command) => {
+  command.located = located;
+  command.issues = tokensOf(command.payload.issue);
+  command.assigneeId = command.payload.assignee ?? "";
   try {
     return await withTransaction((session) => audited(command, session));
   } catch (error) {
@@ -92,12 +95,12 @@ export const assignIssuesUseCase = async (command) => {
       (error instanceof IssueRuleError && 400) ||
       (error instanceof IssueConflictError && 409);
     if (!status) throw error;
-    const page = await loadCleanTheList(command, { write: true });
     return {
       status,
       page: await render(
+        located,
         command,
-        page,
+        command.issues,
         { assignee: command.assigneeId },
         { message: error.message, field: error.field ?? "assignee" },
       ),

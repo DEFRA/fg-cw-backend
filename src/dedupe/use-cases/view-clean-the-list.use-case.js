@@ -8,12 +8,7 @@ import {
 } from "./build-clean-the-list-view-models.js";
 import { CASES_TAB, buildNavigation } from "./build-navigation.js";
 import { dedupeAudit } from "./dedupe-audit.js";
-import {
-  canWork,
-  issueKeyFor,
-  loadCleanTheList,
-  loadCurrentWorkflow,
-} from "./load-clean-the-list.js";
+import { canWork, loadCurrentWorkflow } from "./load-clean-the-list.js";
 import { loadIssue, loadIssues } from "./load-issues.js";
 
 const navigationFor = (page, user) =>
@@ -40,32 +35,32 @@ export const viewCaseTypeNavigationUseCase = async ({ caseType, user }) => {
   });
 };
 
-const viewSummary = async (command) => {
-  const page = await loadCleanTheList(command);
+const viewSummary = async ({ page, node }, user) => {
   const entries = await loadIssues(page);
   return createPageResponse({
-    user: command.user,
+    user,
     data: await buildSummaryViewModel({
       page,
+      node,
       entries,
-      navigation: await navigationFor(page, command.user),
-      canWork: canWork(command.user),
+      navigation: await navigationFor(page, user),
+      canWork: canWork(user),
     }),
   });
 };
 
-export const viewCleanTheListUseCase = withAudit(
-  viewSummary,
-  dedupeAudit(auditActions.VIEW_DEDUPE_ISSUES),
-);
-
-export const renderIssuePage = async (page, key, user, extra = {}) => {
+export const renderIssuePage = async (
+  { page, node, key },
+  user,
+  extra = {},
+) => {
   const { membership, issue } = await loadIssue(page, key);
   return createPageResponse({
     user,
     data: {
       ...(await buildIssueViewModel({
         page,
+        node,
         membership,
         issue,
         navigation: await navigationFor(page, user),
@@ -76,16 +71,12 @@ export const renderIssuePage = async (page, key, user, extra = {}) => {
   });
 };
 
-const viewIssue = async (command) => {
-  const page = await loadCleanTheList(command);
-  return renderIssuePage(
-    page,
-    issueKeyFor(page, command.issueKey),
-    command.user,
-  );
-};
+export const viewList = withAudit(
+  (command) => viewSummary(command.located, command.user),
+  dedupeAudit(auditActions.VIEW_DEDUPE_ISSUES),
+);
 
-export const viewIssueUseCase = withAudit(
-  viewIssue,
+export const viewIssue = withAudit(
+  (command) => renderIssuePage(command.located, command.user),
   dedupeAudit(auditActions.VIEW_DEDUPE_ISSUE),
 );

@@ -8,6 +8,7 @@ import { IdpRoles } from "../../users/models/idp-roles.js";
 import { CleanTheListDefinition } from "../models/clean-the-list-definition.js";
 import { IssueRuleError } from "../models/dedupe-errors.js";
 import { IssueKey } from "../models/issue-key.js";
+import { PageType } from "../models/page-tree.js";
 import { caseStatusView } from "./dedupe-presentation.js";
 
 const readRoles = [IdpRoles.Read, IdpRoles.ReadWrite];
@@ -99,4 +100,24 @@ export const issueKeyFor = (page, token) => {
     if (error instanceof IssueRuleError) throw Boom.notFound(error.message);
     throw error;
   }
+};
+
+const changesIssues = (node) =>
+  node.type === PageType.ASSIGN || node.type === PageType.COMMAND;
+
+const segmentsOf = (path) => (path ? path.split("/").filter(Boolean) : []);
+
+// The configured page a URL below the tab names, with the issue key it
+// carries. Pages that change anything (forms, assign) need ReadWrite even to
+// view. Writes the resolved key and command onto the command for auditing.
+export const locatePage = async (command, { write = false } = {}) => {
+  const page = await loadCleanTheList(command, { write });
+  const found = page.definition.pages.resolve(segmentsOf(command.path));
+  if (!found) throw Boom.notFound(`Page "${command.path}" not found`);
+  const { page: node, token } = found;
+  if (changesIssues(node) && !canWork(command.user)) {
+    throw Boom.forbidden(`User ${command.user.id} cannot change issues`);
+  }
+  command.issueKey = token;
+  return { page, node, key: token && issueKeyFor(page, token) };
 };
