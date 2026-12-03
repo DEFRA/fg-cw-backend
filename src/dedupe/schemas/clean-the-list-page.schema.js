@@ -73,6 +73,11 @@ export const cleanTheListConfigurationSchema = Joi.object({
   issueName: fieldValue,
   summary: table.required(),
   issue: table.required(),
+  assign: Joi.object({
+    // Who can be assigned issues; the workflow's roles when left out.
+    // Separate from the page's own roles, which decide who sees the page.
+    requiredRoles: requiredRolesSchema.optional(),
+  }).default({}),
   contact: Joi.object({
     // The case note added to every case on the issue, one line per entry.
     // Lines read the form with `@.crmId` and `@.note`; an empty line is left

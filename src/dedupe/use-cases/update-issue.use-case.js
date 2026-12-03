@@ -14,7 +14,7 @@ import {
   buildContactViewModel,
 } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
-import { hrefs } from "./dedupe-presentation.js";
+import { hrefs, issueTitle } from "./dedupe-presentation.js";
 import { issueKeyFor, loadCleanTheList } from "./load-clean-the-list.js";
 import { loadIssue } from "./load-issues.js";
 import { renderIssuePage } from "./view-clean-the-list.use-case.js";
@@ -48,6 +48,20 @@ export const viewIssueFormUseCase = async (command) => {
 // list, everything else stays on the issue.
 const landing = (page, key, action) =>
   action === IssueAction.RESOLVE ? hrefs.page(page) : hrefs.issue(page, key);
+
+// Success messages, shown once after the redirect (Post/Redirect/Get).
+const notifications = {
+  [IssueAction.CONTACT]: (_page, _key, membership) => ({
+    variant: "success",
+    title: "Customer contact recorded",
+    text: `A note has been added to each of the ${membership.cases.length} applications`,
+  }),
+  [IssueAction.RESOLVE]: (page, key) => ({
+    variant: "success",
+    title: "Issue resolved",
+    text: `${issueTitle(page.definition, key)} has been resolved`,
+  }),
+};
 
 const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
 
@@ -108,7 +122,10 @@ const apply = async (command, session) => {
   }
 
   await saveIssue(issue, session);
-  return { redirect: landing(page, key, command.action) };
+  return {
+    redirect: landing(page, key, command.action),
+    notification: notifications[command.action]?.(page, key, membership),
+  };
 };
 
 const audited = withAudit(apply, dedupeAudit(auditActions.UPDATE_DEDUPE_ISSUE));

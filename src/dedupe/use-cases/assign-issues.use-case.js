@@ -7,18 +7,35 @@ import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { saveIssue } from "../repositories/issue.repository.js";
 import { buildAssignViewModel } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
-import { hrefs } from "./dedupe-presentation.js";
+import { hrefs, issueTitle } from "./dedupe-presentation.js";
 import { issueKeyFor, loadCleanTheList } from "./load-clean-the-list.js";
 import { loadIssue } from "./load-issues.js";
 
-// Anyone who can work the case type can own its issues.
-const eligibleUsers = (page) =>
-  findAssigneesUseCase({
-    allAppRoles: page.workflow.requiredRoles.allOf,
-    anyAppRoles: page.workflow.requiredRoles.anyOf,
+// The page's assign.requiredRoles decide who can own its issues, otherwise
+// anyone who can work the case type.
+const eligibleUsers = (page) => {
+  const roles =
+    page.definition.assign.requiredRoles ?? page.workflow.requiredRoles;
+  return findAssigneesUseCase({
+    allAppRoles: roles.allOf,
+    anyAppRoles: roles.anyOf,
   });
+};
 
 const unique = (tokens) => [...new Set(tokens)];
+
+const assignedNotification = (page, entries) => {
+  const { issue, membership } = entries[0];
+  const what =
+    entries.length === 1
+      ? issueTitle(page.definition, membership.key)
+      : `${entries.length} issues`;
+  return {
+    variant: "success",
+    title: "Issues assigned",
+    text: `${what} assigned to ${issue.assignee.name}`,
+  };
+};
 
 const loadSelected = async (page, tokens, session) => {
   const entries = [];
@@ -56,7 +73,10 @@ const assign = async (command, session) => {
       await saveIssue(issue, session);
     }
   }
-  return { redirect: hrefs.page(page) };
+  return {
+    redirect: hrefs.page(page),
+    notification: assignedNotification(page, entries),
+  };
 };
 
 const audited = withAudit(

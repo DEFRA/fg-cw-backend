@@ -257,6 +257,7 @@ export class CleanTheListDefinition {
     summary,
     issue,
     caseNote,
+    assign,
   }) {
     this.scope = scope;
     this.keys = keys;
@@ -265,6 +266,7 @@ export class CleanTheListDefinition {
     this.summary = summary;
     this.issue = issue;
     this.caseNote = caseNote;
+    this.assign = assign;
   }
 
   static compile(configuration) {
@@ -297,6 +299,7 @@ export class CleanTheListDefinition {
       ),
       payloadPaths: payload.all,
       caseNote: compileCaseNote(config.contact.caseNote),
+      assign: { requiredRoles: config.assign.requiredRoles ?? null },
     });
   }
 

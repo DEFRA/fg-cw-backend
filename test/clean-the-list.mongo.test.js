@@ -213,7 +213,12 @@ describe("Clean the list against MongoDB", () => {
       .toArray();
     expect(notes.length).toBe(2);
 
+    expect(contacted.notification.text).toBe(
+      "A note has been added to each of the 2 applications",
+    );
+
     const resolved = await act("244666513", "resolve");
+    expect(resolved.notification.text).toBe("SBI 244666513 has been resolved");
     expect(resolved.redirect).toBe(
       `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
     );
@@ -348,18 +353,59 @@ describe("Clean the list against MongoDB", () => {
       { issues: tokens, assigneeId: "" },
       400,
     );
-    expect(none.data.assignee.errorMessage.text).toBe(
-      "Choose who to assign the issues to",
-    );
+    expect(none.data.assignee.errorMessage.text).toBe("Select a caseworker");
+    expect(none.data.errorList).toEqual([
+      { text: "Select a caseworker", href: "#assignee" },
+    ]);
 
-    await call("POST", `${page}/assignments`, {
+    const assigned = await call("POST", `${page}/assignments`, {
       issues: tokens,
       assigneeId: alex.id,
+    });
+    expect(assigned.notification).toEqual({
+      variant: "success",
+      title: "Issues assigned",
+      text: "2 issues assigned to Alex Morgan",
     });
     const who = (await summaryRows()).map((row) => row.cells[1].text);
     expect(who).toEqual(["Alex Morgan", "Alex Morgan", "Not assigned"]);
     expect((await get(`${page}/assignments?issue=${tokens[0]}`)).title).toBe(
       "Reassign issue",
+    );
+  });
+
+  it("only offers users holding the page's assign roles", async () => {
+    const [alex, sam] = seed.colleagues;
+    await db
+      .collection("users")
+      .updateOne(
+        { email: alex.email },
+        { $set: { "appRoles.ROLE_WATER_MANAGEMENT_LEAD": {} } },
+      );
+    await db.collection("workflows").updateOne(
+      { code: CASE_TYPE },
+      {
+        $set: {
+          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.assign.requiredRoles`]:
+            { allOf: [], anyOf: ["ROLE_WATER_MANAGEMENT_LEAD"] },
+        },
+      },
+    );
+    const token = (await summaryRows())[0].select.value;
+
+    const form = await get(`${page}/assignments?issue=${token}`);
+    expect(form.assignee.items.map(({ text }) => text)).toEqual([
+      "",
+      "Alex Morgan",
+    ]);
+    const refused = await call(
+      "POST",
+      `${page}/assignments`,
+      { issues: [token], assigneeId: sam.id },
+      400,
+    );
+    expect(refused.data.assignee.errorMessage.text).toBe(
+      "Select a caseworker from the list",
     );
   });
 

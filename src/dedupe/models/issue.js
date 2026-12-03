@@ -125,12 +125,10 @@ export class Issue {
   // Owners come from the people who can work the case type; anyone else is
   // refused rather than silently dropped.
   assignTo(userId, eligibleUsers, { by, at }) {
+    if (!userId) throw new IssueRuleError("Select a caseworker", "assignee");
     const assignee = eligibleUsers.find((user) => user.id === userId);
     if (!assignee) {
-      throw new IssueRuleError(
-        "Choose who to assign the issues to",
-        "assignee",
-      );
+      throw new IssueRuleError("Select a caseworker from the list", "assignee");
     }
     if (this.assignee?.id === assignee.id) return false;
     this.assignee = { id: assignee.id, name: assignee.name };

@@ -292,8 +292,12 @@ export const buildAssignViewModel = ({
       id: "assignee",
       name: "assignee",
       label: { text: "Caseworker", classes: "govuk-label--s" },
+      hint: { text: "Start typing a name, or pick from the list." },
+      // A select that the frontend turns into an autocomplete; without
+      // JavaScript it stays a select.
+      autocomplete: true,
       items: [
-        { value: "", text: "Select a caseworker" },
+        { value: "", text: "" },
         ...users.map((user) => ({
           value: user.id,
           text: user.name,
