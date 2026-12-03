@@ -25,10 +25,10 @@
 ## De-duplication
 
 **Clean the list**
-: A case list page where caseworkers find applications that may be duplicates and work through them. It is configured per case type and shown as a tab on that case type's list.
+: A case list page where caseworkers find applications that may be duplicates and work through them. It is a `dedupe` page in a case type's workflow definition (`pages.<pageId>`) and shown as a tab on that case type's list.
 
 **Issue**
-: The applications in one case type that share a grouping key (such as SBI), when there is more than one. Closed applications stay in the issue but do not count towards its open values. Its status is Not started, In progress, Contacted customer or Completed. Avoid: group, duplicate group.
+: The applications in one case type that share a grouping key (such as SBI), when there is more than one. Applications in an excluded status (withdrawn, rejected) are not part of it. Its status is Not started, In progress, Contacted customer or Completed. The FGP-1439 config calls it a group (`group`, `$group.`). Avoid: duplicate group.
 
 **Grouping Key**
 : The configured case values that decide which issue an application belongs to. Changing it changes every issue's identity.
