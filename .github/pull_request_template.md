@@ -12,4 +12,4 @@
 - [ ] PR title, description and comments contain no real data (including pasted API responses)
 - [ ] AI-generated code and test data have been checked for real-looking data or credentials
 
-See [CONTRIBUTING.md](https://github.com/DEFRA/fg-cw-backend/main/CONTRIBUTING.md) for reviewer guidance and safe use of AI assistants.
+See [CONTRIBUTING.md](https://github.com/DEFRA/fg-cw-backend/blob/main/CONTRIBUTING.md) for reviewer guidance and safe use of AI assistants.
