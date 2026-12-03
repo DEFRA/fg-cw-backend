@@ -21,6 +21,7 @@ import {
   hidden,
   insetText,
   link,
+  pagination,
   paragraph,
   select,
   table,
@@ -135,12 +136,49 @@ const withSelectColumn = (resolved, rows, page) => ({
   ]),
 });
 
+export const defaultPageSize = 50;
+
+// One page of the sorted rows. A page past the end shows the last one.
+const pageOf = (rows, size, requested) => {
+  const count = Math.max(1, Math.ceil(rows.length / size));
+  const number = Math.min(Math.max(1, requested), count);
+  const start = (number - 1) * size;
+  return {
+    rows: rows.slice(start, start + size),
+    number,
+    count,
+    start,
+  };
+};
+
+const pageControls = (page, current, total) => {
+  if (current.count === 1) return [];
+  const href = (number) =>
+    number === 1 ? hrefs.page(page) : `${hrefs.page(page)}?page=${number}`;
+  const items = Array.from({ length: current.count }, (_, index) => ({
+    number: index + 1,
+    href: href(index + 1),
+    current: index + 1 === current.number,
+  }));
+  return [
+    paragraph(
+      `Showing ${current.start + 1} to ${current.start + current.rows.length} of ${total} issues`,
+    ),
+    pagination({
+      previous: current.number > 1 && href(current.number - 1),
+      next: current.number < current.count && href(current.number + 1),
+      items,
+    }),
+  ];
+};
+
 export const buildSummaryViewModel = async ({
   page,
   node,
   entries,
   navigation,
   canWork,
+  pageNumber = 1,
 }) => {
   const definition = node.table;
   const target = node.config.rowLink && rowLinkTarget(page, node);
@@ -157,7 +195,12 @@ export const buildSummaryViewModel = async ({
     definition,
     (row) => row.key.hash,
   );
-  const resolved = await resolveTable(definition, rows, {
+  const current = pageOf(
+    rows,
+    node.config.pageSize ?? defaultPageSize,
+    pageNumber,
+  );
+  const resolved = await resolveTable(definition, current.rows, {
     caption: page.title,
   });
   const subject = {
@@ -182,9 +225,16 @@ export const buildSummaryViewModel = async ({
             }),
           ]
         : []),
-      rows.length
-        ? table(selectTo ? withSelectColumn(resolved, rows, page) : resolved)
-        : paragraph("There are no issues to check."),
+      ...(rows.length
+        ? [
+            table(
+              selectTo
+                ? withSelectColumn(resolved, current.rows, page)
+                : resolved,
+            ),
+            ...pageControls(page, current, rows.length),
+          ]
+        : [paragraph("There are no issues to check.")]),
     ],
   };
 };

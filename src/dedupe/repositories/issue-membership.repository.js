@@ -117,3 +117,15 @@ export const findMembership = async (key, definition, session) => {
 
   return new IssueMembership(key, members);
 };
+
+// The scope, then each grouping key: serves the membership aggregation's
+// match and an issue's lookup by its key.
+export const groupingIndexFor = (definition) => ({
+  workflowCode: 1,
+  currentPhase: 1,
+  currentStage: 1,
+  ...Object.fromEntries(definition.keys.map(({ path }) => [path, 1])),
+});
+
+export const ensureGroupingIndex = (definition) =>
+  db.collection("cases").createIndex(groupingIndexFor(definition));

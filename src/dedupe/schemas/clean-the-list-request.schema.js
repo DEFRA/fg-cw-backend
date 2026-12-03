@@ -26,7 +26,12 @@ const issueTokens = Joi.array()
   .max(200)
   .default([]);
 
-export const pageQuery = Joi.object({ issue: issueTokens });
+// `page` pages the issue list; `issue` names the issues selected for the
+// assign page.
+export const pageQuery = Joi.object({
+  issue: issueTokens,
+  page: Joi.number().integer().min(1).max(100000),
+});
 
 // Every form a configured page can post. Which fields a page uses is decided
 // by its type; the use case checks what it needs.

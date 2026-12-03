@@ -35,7 +35,7 @@ export const viewCaseTypeNavigationUseCase = async ({ caseType, user }) => {
   });
 };
 
-const viewSummary = async ({ page, node }, user) => {
+const viewSummary = async ({ page, node }, user, query = {}) => {
   const entries = await loadIssues(page);
   return createPageResponse({
     user,
@@ -45,6 +45,7 @@ const viewSummary = async ({ page, node }, user) => {
       entries,
       navigation: await navigationFor(page, user),
       canWork: canWork(user),
+      pageNumber: query.page ?? 1,
     }),
   });
 };
@@ -72,7 +73,7 @@ export const renderIssuePage = async (
 };
 
 export const viewList = withAudit(
-  (command) => viewSummary(command.located, command.user),
+  (command) => viewSummary(command.located, command.user, command.query),
   dedupeAudit(auditActions.VIEW_DEDUPE_ISSUES),
 );
 

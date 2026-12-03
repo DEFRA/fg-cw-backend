@@ -7,7 +7,10 @@ import { requestContext } from "../src/common/request-context.js";
 import { setAuditActor } from "../src/common/set-audit-actor.js";
 import { Workflow } from "../src/cases/models/workflow.js";
 import { cleanTheListRoutes } from "../src/dedupe/routes/clean-the-list.routes.js";
-import { assertGroupingUnchanged } from "../src/dedupe/use-cases/assert-grouping-unchanged.js";
+import {
+  assertGroupingUnchanged,
+  ensureGroupingIndexes,
+} from "../src/dedupe/use-cases/prepare-case-list-pages.js";
 import { IdpRoles } from "../src/users/models/idp-roles.js";
 import { User } from "../src/users/models/user.js";
 import { save as saveUser } from "../src/users/repositories/user.repository.js";
@@ -559,6 +562,92 @@ describe("Clean the list against MongoDB", () => {
     await expect(
       assertGroupingUnchanged(seed.workflow),
     ).resolves.toBeUndefined();
+  });
+
+  it("indexes each page's grouping when a version is published", async () => {
+    const definition = structuredClone(seed.definition);
+    definition.pages["case-list"].tabs[PAGE_KEY][
+      "page-type"
+    ].configuration.groupBy[0].value = "@.payload.identifiers.crn";
+    const regrouped = Workflow.fromDefinition(definition, "1.1.0");
+    const indexed = async () =>
+      (await db.collection("cases").indexes()).map(({ key }) =>
+        Object.keys(key).join(","),
+      );
+
+    await ensureGroupingIndexes(regrouped);
+
+    expect(await indexed()).toEqual(
+      expect.arrayContaining([
+        "workflowCode,currentPhase,currentStage,payload.identifiers.sbi",
+        "workflowCode,currentPhase,currentStage,payload.identifiers.crn",
+      ]),
+    );
+    // One issue's lookup reads that index, not the whole collection.
+    const plan = await db
+      .collection("cases")
+      .find({
+        workflowCode: CASE_TYPE,
+        currentPhase: "PRE_AWARD",
+        currentStage: "REVIEW_APPLICATION",
+        currentStatus: { $nin: ["APPLICATION_WITHDRAWN"] },
+        "payload.identifiers.sbi": { $eq: "244666513" },
+      })
+      .explain();
+    expect(JSON.stringify(plan.queryPlanner.winningPlan)).toContain(
+      '"indexName":"workflowCode_1_currentPhase_1_currentStage_1_payload.identifiers.sbi_1"',
+    );
+  });
+
+  it("pages the list by the configured page size", async () => {
+    await db.collection("workflows").updateOne(
+      { code: CASE_TYPE },
+      {
+        $set: {
+          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.pages.summary.pageSize`]: 2,
+        },
+      },
+    );
+    const sbisOn = async (url) => {
+      const view = await get(url);
+      return {
+        sbis: view.table.rows.map((cells) => textOf(cells[1]).split(" ")[1]),
+        showing: view.components.find((item) =>
+          /^Showing/.test(item.text ?? ""),
+        ).text,
+        pager: view.components.find((item) => item.component === "pagination"),
+      };
+    };
+
+    const first = await sbisOn(page);
+    const second = await sbisOn(`${page}?page=2`);
+
+    expect(first.sbis).toEqual(["244666513", "613048257"]);
+    expect(first.showing).toBe("Showing 1 to 2 of 3 issues");
+    expect(first.pager).toEqual({
+      component: "pagination",
+      next: { href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}?page=2` },
+      items: [
+        {
+          number: 1,
+          href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
+          current: true,
+        },
+        {
+          number: 2,
+          href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}?page=2`,
+          current: false,
+        },
+      ],
+    });
+    expect(second.sbis).toEqual(["824231248"]);
+    expect(second.showing).toBe("Showing 3 to 3 of 3 issues");
+    // Progress and the badge still count every issue.
+    expect((await get(`${page}?page=2`)).progress).toBe(
+      "0 of 3 issues resolved.",
+    );
+    // Past the end shows the last page.
+    expect((await sbisOn(`${page}?page=9`)).sbis).toEqual(["824231248"]);
   });
 
   it("only groups cases in the configured stage", async () => {

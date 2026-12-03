@@ -88,3 +88,11 @@ export const select = (params, error) => ({
 });
 
 export const table = (params) => ({ component: "table", ...params });
+
+// GOV.UK pagination: previous, the numbered pages and next.
+export const pagination = ({ previous, next, items }) => ({
+  component: "pagination",
+  ...(previous && { previous: { href: previous } }),
+  ...(next && { next: { href: next } }),
+  items,
+});

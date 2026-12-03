@@ -6,6 +6,7 @@ import { Position } from "../../src/cases/models/position.js";
 import { Workflow } from "../../src/cases/models/workflow.js";
 import { save as saveCase } from "../../src/cases/repositories/case.repository.js";
 import { save as saveSeries } from "../../src/cases/repositories/case-series.repository.js";
+import { ensureGroupingIndexes } from "../../src/dedupe/use-cases/prepare-case-list-pages.js";
 import { save as saveWorkflow } from "../../src/cases/repositories/workflow.repository.js";
 import { createCaseStage } from "../../src/cases/use-cases/ensure-case-position.use-case.js";
 import { db } from "../../src/common/mongo-client.js";
@@ -136,6 +137,8 @@ export const seedCleanTheList = async () => {
   };
   const workflow = Workflow.fromDefinition(definition, "1.0.0");
   await saveWorkflow(workflow);
+  // As publishing the version would.
+  await ensureGroupingIndexes(workflow);
   await seedConfigVersion(db, workflow.code, "1.0.0", {
     fetchStatus: FetchStatus.Fetched,
   });

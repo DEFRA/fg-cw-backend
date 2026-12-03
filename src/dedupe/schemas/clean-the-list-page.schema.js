@@ -157,6 +157,11 @@ export const cleanTheListConfigurationSchema = Joi.object({
           then: Joi.required(),
           otherwise: Joi.forbidden(),
         }),
+        // An issue list's page size. The list is paged in this many issues.
+        pageSize: Joi.number().integer().min(1).max(500).when("type", {
+          is: "issue-list",
+          otherwise: Joi.forbidden(),
+        }),
         // A command page's heading, read like a cell: `@.title` is the
         // issue. The issue's title when left out.
         title: Joi.string().when("type", {
