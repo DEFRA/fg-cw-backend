@@ -134,7 +134,7 @@ const apply = async (command, session) => {
     issue.apply(name, membership, by);
   }
 
-  await saveIssue(issue, session);
+  await saveIssue(issue, page, session);
   return {
     redirect: landing(page, node, key, name),
     notification: notifications[name]?.(page, key, membership),

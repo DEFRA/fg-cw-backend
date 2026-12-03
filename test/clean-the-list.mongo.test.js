@@ -5,7 +5,9 @@ import { findByCaseRefAndWorkflowCode } from "../src/cases/repositories/case.rep
 import { db, mongoClient } from "../src/common/mongo-client.js";
 import { requestContext } from "../src/common/request-context.js";
 import { setAuditActor } from "../src/common/set-audit-actor.js";
+import { Workflow } from "../src/cases/models/workflow.js";
 import { cleanTheListRoutes } from "../src/dedupe/routes/clean-the-list.routes.js";
+import { assertGroupingUnchanged } from "../src/dedupe/use-cases/assert-grouping-unchanged.js";
 import { IdpRoles } from "../src/users/models/idp-roles.js";
 import { User } from "../src/users/models/user.js";
 import { save as saveUser } from "../src/users/repositories/user.repository.js";
@@ -461,6 +463,47 @@ describe("Clean the list against MongoDB", () => {
     await call("GET", `${page}/issues`, null, 404);
     await call("GET", `${page}/assign/extra`, null, 404);
     await call("POST", page, { version: 0 }, 405);
+  });
+
+  it("locks groupBy once an issue has stored progress", async () => {
+    const versionWith = (change) => {
+      const definition = JSON.parse(
+        JSON.stringify(seed.definition).replaceAll(
+          "@.key.sbi",
+          change.renamesTo ? `@.key.${change.renamesTo}` : "@.key.sbi",
+        ),
+      );
+      change(
+        definition.pages["case-list"].tabs[PAGE_KEY]["page-type"].configuration
+          .groupBy[0],
+      );
+      return Workflow.fromDefinition(definition, "1.1.0");
+    };
+    const regroup = versionWith(
+      (key) => (key.value = "@.payload.identifiers.crn"),
+    );
+    const rename = versionWith(
+      Object.assign((key) => (key.name = "businessSbi"), {
+        renamesTo: "businessSbi",
+      }),
+    );
+    const relabel = versionWith((key) => (key.label = "Single business ID"));
+
+    // Nothing stored yet: the grouping is still free to change.
+    await expect(assertGroupingUnchanged(regroup)).resolves.toBeUndefined();
+
+    await act("824231248", "start");
+
+    await expect(assertGroupingUnchanged(regroup)).rejects.toThrow(
+      'case list page "clean-the-list": groupBy cannot change once issues have stored progress (stored sbi = payload.identifiers.sbi, new sbi = payload.identifiers.crn)',
+    );
+    await expect(assertGroupingUnchanged(rename)).rejects.toThrow(
+      "groupBy cannot change",
+    );
+    await expect(assertGroupingUnchanged(relabel)).resolves.toBeUndefined();
+    await expect(
+      assertGroupingUnchanged(seed.workflow),
+    ).resolves.toBeUndefined();
   });
 
   it("only groups cases in the configured stage", async () => {

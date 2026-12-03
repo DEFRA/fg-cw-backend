@@ -10,7 +10,7 @@ export const loadIssues = async (page) => {
   const memberships = await findMemberships(page.caseType, page.definition);
   const issues = await findIssues(
     memberships.map(({ key }) => key),
-    page.definition.journey,
+    page,
   );
   return memberships.map((membership, index) => ({
     membership,
@@ -23,7 +23,7 @@ export const loadIssue = async (page, key, session) => {
   if (!membership.isIssue) throw Boom.notFound("Issue not found");
   return {
     membership,
-    issue: await findIssue(key, page.definition.journey, session),
+    issue: await findIssue(key, page, session),
   };
 };
 

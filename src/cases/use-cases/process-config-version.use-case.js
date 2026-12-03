@@ -13,6 +13,7 @@ import {
   ConfigVersion,
   ConfigVersionStatus,
 } from "../models/config-version.js";
+import { assertGroupingUnchanged } from "../../dedupe/use-cases/assert-grouping-unchanged.js";
 import { Workflow } from "../models/workflow.js";
 import { upsert } from "../repositories/config-version.repository.js";
 
@@ -98,7 +99,8 @@ const applyConfigVersion = async (eventData) => {
   // Checked before the version is recorded, so a definition no case can use
   // never becomes one a case resolves to.
   const definition = await fetchConfigFile(s3Bucket, s3Key);
-  Workflow.fromDefinition(definition, version);
+  const workflow = Workflow.fromDefinition(definition, version);
+  await assertGroupingUnchanged(workflow);
 
   const configVersion = ConfigVersion.new({
     grantCode,

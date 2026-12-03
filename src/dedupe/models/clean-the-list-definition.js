@@ -318,6 +318,12 @@ export class CleanTheListDefinition {
     });
   }
 
+  // What makes an issue: each key's name and path. Locked once any issue
+  // for the page has stored progress (decision 6).
+  get grouping() {
+    return this.keys.map(({ name, path }) => ({ name, path }));
+  }
+
   get keyNames() {
     return this.keys.map((key) => key.name);
   }

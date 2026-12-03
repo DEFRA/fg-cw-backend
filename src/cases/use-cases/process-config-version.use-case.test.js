@@ -48,6 +48,14 @@ vi.mock("../repositories/config-version.repository.js", () => ({
   upsert,
 }));
 
+const { assertGroupingUnchanged } = vi.hoisted(() => ({
+  assertGroupingUnchanged: vi.fn(),
+}));
+
+vi.mock("../../dedupe/use-cases/assert-grouping-unchanged.js", () => ({
+  assertGroupingUnchanged,
+}));
+
 const BUCKET = "test-grants-config-6bf3a";
 
 const definitionFor = (code) => {
@@ -109,6 +117,23 @@ describe("processConfigVersionUseCase", () => {
       s3Bucket: BUCKET,
       s3Key: "woodland/1.2.3/cw/cw.json",
     });
+  });
+
+  // Decision 6: a version that changes a Clean the list page's groupBy once
+  // issues have progress is a bad definition, as bad next time.
+  it("dead-letters a version that changes a locked groupBy, without recording it", async () => {
+    assertGroupingUnchanged.mockRejectedValueOnce(
+      Boom.badRequest("groupBy cannot change once issues have stored progress"),
+    );
+
+    const error = await failureOf({});
+
+    expect(assertGroupingUnchanged).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "woodland" }),
+    );
+    expect(error.message).toContain("groupBy cannot change");
+    expect(isRetryableFailure(error)).toBe(false);
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it("accepts a draft version", async () => {

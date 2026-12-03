@@ -18,14 +18,23 @@ const toIssue = (key, journey, doc) =>
       })
     : Issue.notStarted(key, journey);
 
+// An issue's progress belongs to one page: two pages grouping the same
+// cases keep their own.
+const identity = (page, key) => ({
+  caseType: key.caseType,
+  pageKey: page.pageKey,
+  keyHash: key.hash,
+});
+
 // An issue with no stored record has simply not been touched yet.
-export const findIssues = async (keys, journey, session) => {
+export const findIssues = async (keys, page, session) => {
   if (!keys.length) return [];
   const docs = await db
     .collection(collection)
     .find(
       {
         caseType: keys[0].caseType,
+        pageKey: page.pageKey,
         keyHash: { $in: keys.map((key) => key.hash) },
       },
       { session },
@@ -34,14 +43,14 @@ export const findIssues = async (keys, journey, session) => {
   return keys.map((key) =>
     toIssue(
       key,
-      journey,
+      page.definition.journey,
       docs.find((doc) => doc.keyHash === key.hash),
     ),
   );
 };
 
-export const findIssue = async (key, journey, session) =>
-  (await findIssues([key], journey, session))[0];
+export const findIssue = async (key, page, session) =>
+  (await findIssues([key], page, session))[0];
 
 const fields = (issue) => ({
   status: issue.status,
@@ -52,14 +61,17 @@ const fields = (issue) => ({
 });
 
 // Optimistic concurrency: a save only lands on the version it was read at.
-export const saveIssue = async (issue, session) => {
-  const identity = { caseType: issue.key.caseType, keyHash: issue.key.hash };
+// Each record keeps the grouping it was made under, which locks the page's
+// groupBy once any issue has progress (decision 6).
+export const saveIssue = async (issue, page, session) => {
+  const id = identity(page, issue.key);
   try {
     if (issue.version === 0) {
       await db.collection(collection).insertOne(
         {
-          ...identity,
+          ...id,
           key: issue.key.values,
+          grouping: page.definition.grouping,
           ...fields(issue),
           createdAt: new Date(),
           version: 1,
@@ -70,7 +82,7 @@ export const saveIssue = async (issue, session) => {
       const result = await db
         .collection(collection)
         .updateOne(
-          { ...identity, version: issue.version },
+          { ...id, version: issue.version },
           { $set: fields(issue), $inc: { version: 1 } },
           { session },
         );
@@ -83,3 +95,12 @@ export const saveIssue = async (issue, session) => {
   issue.version += 1;
   return issue;
 };
+
+// A stored issue on the page made under a different grouping, if any.
+export const findIssueGroupedOtherwise = (caseType, pageKey, grouping) =>
+  db
+    .collection(collection)
+    .findOne(
+      { caseType, pageKey, grouping: { $ne: grouping } },
+      { projection: { grouping: 1 } },
+    );

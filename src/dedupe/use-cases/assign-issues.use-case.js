@@ -70,7 +70,7 @@ const assign = async (command, session) => {
   if (!entries.length) throw new IssueRuleError("Select at least one issue");
   for (const { issue } of entries) {
     if (issue.assignTo(command.assigneeId, users, by)) {
-      await saveIssue(issue, session);
+      await saveIssue(issue, page, session);
     }
   }
   return {

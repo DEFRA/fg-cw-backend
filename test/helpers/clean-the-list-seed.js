@@ -220,5 +220,5 @@ export const seedCleanTheList = async () => {
   }
 
   await up(db);
-  return { user, colleagues, workflow, addCase };
+  return { user, colleagues, workflow, definition, addCase };
 };
