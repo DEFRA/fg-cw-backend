@@ -90,16 +90,11 @@
         },
         "commands": {
           "start": {
-            "allowedStatuses": [
-              "NOT_STARTED"
-            ],
+            "allowedStatuses": ["NOT_STARTED"],
             "resultStatus": "IN_PROGRESS"
           },
           "contact": {
-            "allowedStatuses": [
-              "IN_PROGRESS",
-              "RECHECK_REQUIRED"
-            ],
+            "allowedStatuses": ["IN_PROGRESS", "RECHECK_REQUIRED"],
             "resultStatus": "CONTACTED_CUSTOMER"
           },
           "resolve": {
@@ -175,7 +170,18 @@
           "select": {
             "page": "assign",
             "text": "Reassign issues"
-          }
+          },
+          "content": [
+            {
+              "component": "paragraph",
+              "text": "Where SBIs have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it resolved."
+            },
+            {
+              "component": "paragraph",
+              "classes": "govuk-body govuk-!-margin-bottom-6",
+              "text": "@.resolved of @.total issues resolved."
+            }
+          ]
         },
         "issues": {
           "type": "issue",
@@ -379,16 +385,35 @@
           "type": "command",
           "parent": "issues",
           "command": "contact",
-          "caseNote": [
-            "Customer contacted",
-            "CRM ID: @.crmId",
-            "@.note"
+          "caseNote": ["Customer contacted", "CRM ID: @.crmId", "@.note"],
+          "title": "Contact customer",
+          "content": [
+            {
+              "component": "ordered-list",
+              "items": [
+                {
+                  "component": "text",
+                  "text": "Write to the customer using the CRM and ask them which applications they would like to take forward."
+                },
+                {
+                  "component": "text",
+                  "text": "When you have done this, enter the CRM ID here and add any comments needed."
+                }
+              ]
+            }
           ]
         },
         "resolve": {
           "type": "command",
           "parent": "issues",
-          "command": "resolve"
+          "command": "resolve",
+          "title": "Are you sure @.title is resolved?",
+          "content": [
+            {
+              "component": "paragraph",
+              "text": "It will be set to Resolved and become read only. If another application arrives for it, it will be set to Recheck required."
+            }
+          ]
         }
       }
     }

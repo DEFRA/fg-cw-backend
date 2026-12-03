@@ -10,27 +10,24 @@ import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { IssueCommand } from "../models/issue-journey.js";
 import { PageType } from "../models/page-tree.js";
 import { saveIssue } from "../repositories/issue.repository.js";
-import {
-  buildContactViewModel,
-  buildResolveViewModel,
-} from "./build-clean-the-list-view-models.js";
+import { buildCommandViewModel } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
 import { hrefs, issueTitle } from "./dedupe-presentation.js";
 import { loadIssue } from "./load-issues.js";
 import { renderIssuePage } from "./view-clean-the-list.use-case.js";
 
-// What each command's page shows. The page itself (id, parent, URL) is
-// configured; the form a command needs is code.
-const forms = {
-  [IssueCommand.CONTACT]: buildContactViewModel,
-  [IssueCommand.RESOLVE]: buildResolveViewModel,
-};
-
 const renderForm = async ({ page, node, key }, user, form, error) => {
   const { membership, issue } = await loadIssue(page, key);
   return createPageResponse({
     user,
-    data: forms[node.command]({ page, node, membership, issue, form, error }),
+    data: await buildCommandViewModel({
+      page,
+      node,
+      membership,
+      issue,
+      form,
+      error,
+    }),
   });
 };
 

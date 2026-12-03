@@ -157,6 +157,16 @@ export const cleanTheListConfigurationSchema = Joi.object({
           then: Joi.required(),
           otherwise: Joi.forbidden(),
         }),
+        // A command page's heading, read like a cell: `@.title` is the
+        // issue. The issue's title when left out.
+        title: Joi.string().when("type", {
+          is: "command",
+          otherwise: Joi.forbidden(),
+        }),
+        // Words around what the page's type shows (its table, form or
+        // actions): platform components, resolved against the page with
+        // `@.` as a table cell is against its row.
+        content: Joi.array().items(Joi.object()).min(1),
         // The contact page: the case note added to every case on the
         // issue, one line per entry. Lines read the form with `@.crmId` and
         // `@.note`; an empty line is left out.

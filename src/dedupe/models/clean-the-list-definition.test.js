@@ -160,6 +160,31 @@ describe("CleanTheListDefinition", () => {
       "unknown field @.caseRef",
     ],
     [
+      "page content reading something the page does not have",
+      (c) => (c.pages.summary.content[1].text = "@.resolved of @.applications"),
+      "pages.summary.content[1].text: unknown field @.applications",
+    ],
+    [
+      "page content using a component the frontend does not render",
+      (c) => c.pages.resolve.content.push({ component: "script" }),
+      "unknown component script",
+    ],
+    [
+      "raw html in page content",
+      (c) => (c.pages.resolve.content[0].html = "<b>Sure?</b>"),
+      "raw html is not allowed",
+    ],
+    [
+      "a command page title reading the list",
+      (c) => (c.pages.resolve.title = "Resolve @.total"),
+      "pages.resolve.title: unknown field @.total",
+    ],
+    [
+      "a title on a page that is not a command",
+      (c) => (c.pages.issues.title = "Issue"),
+      "not allowed",
+    ],
+    [
       "an unknown sort field",
       (c) => (c.pages.issues.table.sort[0].field = "missing"),
       "unknown field missing",

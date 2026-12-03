@@ -30,6 +30,25 @@ const allowedComponents = new Set([
   "container",
   "conditional",
 ]);
+// A page's own words may also use headings, lists and callouts.
+const contentComponents = new Set([
+  ...allowedComponents,
+  "heading",
+  "ordered-list",
+  "unordered-list",
+  "inset-text",
+  "warning-text",
+  "details",
+  "line-break",
+]);
+// What a page's `title` and `content` read with `@.`, by the page's type.
+const issuePageFields = ["title", "name", "status", "assignee", "applications"];
+export const pageContentFields = Object.freeze({
+  "issue-list": new Set(["total", "resolved"]),
+  issue: new Set(issuePageFields),
+  command: new Set(issuePageFields),
+  assign: new Set(),
+});
 // Platform features that read beyond the built row are not available here.
 const forbiddenProps = [
   "rowsRef",
@@ -186,8 +205,8 @@ const checkText = (text, fields, location) => {
   }
 };
 
-const checkComponent = (node, location) => {
-  if (node.component && !allowedComponents.has(node.component)) {
+const checkComponent = (node, location, allowed) => {
+  if (node.component && !allowed.has(node.component)) {
     invalid(location, `unknown component ${node.component}`);
   }
   const forbidden = forbiddenProps.find((prop) => prop in node);
@@ -200,17 +219,19 @@ const checkComponent = (node, location) => {
   }
 };
 
-const checkCell = (node, fields, location) => {
+const checkCell = (node, fields, location, allowed = allowedComponents) => {
   if (typeof node === "string") return checkText(node, fields, location);
   if (Array.isArray(node)) {
     return node.forEach((item, index) =>
-      checkCell(item, fields, `${location}[${index}]`),
+      checkCell(item, fields, `${location}[${index}]`, allowed),
     );
   }
   if (node === null || typeof node !== "object") return undefined;
-  checkComponent(node, location);
+  checkComponent(node, location, allowed);
   for (const [prop, value] of Object.entries(node)) {
-    if (prop !== "format") checkCell(value, fields, `${location}.${prop}`);
+    if (prop !== "format") {
+      checkCell(value, fields, `${location}.${prop}`, allowed);
+    }
   }
   return undefined;
 };
@@ -256,6 +277,29 @@ const compileCaseNote = (pages) => {
   return lines;
 };
 
+// A page's words read only what its type offers, and use only components
+// the frontend renders. Raw HTML is refused: the frontend escapes text.
+const checkPageContent = (pages) => {
+  for (const page of pages.all) {
+    const fields = pageContentFields[page.type];
+    const location = `pages.${page.id}`;
+    if (page.config.title !== undefined) {
+      checkText(page.config.title, fields, `${location}.title`);
+    }
+    if (page.config.content) {
+      if (/"html"\s*:/.test(JSON.stringify(page.config.content))) {
+        invalid(`${location}.content`, "raw html is not allowed");
+      }
+      checkCell(
+        page.config.content,
+        fields,
+        `${location}.content`,
+        contentComponents,
+      );
+    }
+  }
+};
+
 export class CleanTheListDefinition {
   constructor({
     scope,
@@ -298,6 +342,7 @@ export class CleanTheListDefinition {
       (table, rows, location) =>
         compileTable(table, subjects[rows], payload, location),
     );
+    checkPageContent(pages);
 
     return new CleanTheListDefinition({
       scope: config.scope,

@@ -34,8 +34,60 @@ describe("Clean the list against MongoDB", () => {
     expect(response.statusCode, response.payload).toBe(status);
     return response.result;
   };
+  // Every page is a list of platform components. These read back what the
+  // caseworker sees, so the tests check the page rather than its markup.
+  const walk = (node, found = []) => {
+    if (Array.isArray(node)) node.forEach((item) => walk(item, found));
+    else if (node && typeof node === "object") {
+      if (node.component) found.push(node);
+      walk(node.items, found);
+      walk(node.components, found);
+    }
+    return found;
+  };
+  const headingText = (heading) =>
+    heading.text ?? heading.items[0].text.replace(/:$/, "");
+  const actionsIn = (form) =>
+    form
+      ? walk(form.components).filter((item) => item.component === "button")
+      : [];
+  const selectedRows = (table) =>
+    table?.rows.map(([issue, , remove]) => ({ issue: issue.text, remove }));
+  const read = (data) => {
+    if (!data.components) return data;
+    const all = walk(data.components);
+    const of = (component) =>
+      all.filter((item) => item.component === component);
+    const paragraphs = of("paragraph");
+    const actionsForm = of("form").find((form) =>
+      form.formAction?.includes("/issues/"),
+    );
+    const fieldNamed = (name) =>
+      all.find((item) => item.name === name && item.component !== "checkbox");
+    const assigned = paragraphs.find(
+      (item) => item.items?.[0].text === "Assigned to:",
+    );
+    return {
+      ...data,
+      heading: headingText(of("heading")[0]),
+      table: of("table")[0],
+      status: of("status")[0],
+      name: paragraphs.find((item) => !item.items)?.text,
+      assignedTo: assigned?.items[1].text.trim(),
+      notice: of("inset-text")[0]?.text,
+      progress: paragraphs.find((item) => /issues resolved/.test(item.text))
+        ?.text,
+      version: actionsForm && Number(actionsForm.hiddenFields[0].value),
+      actions: actionsIn(actionsForm),
+      crmId: fieldNamed("crmId"),
+      assignee: fieldNamed("assignee"),
+      rows: selectedRows(
+        of("table").find((table) => table.caption === "Selected issues"),
+      ),
+    };
+  };
   const get = async (url, status) =>
-    (await call("GET", url, null, status)).data;
+    read((await call("GET", url, null, status)).data);
   const summary = () => get(page);
   // Both pages return one platform table; the summary adds a checkbox column
   // first for users who can make changes.
@@ -183,8 +235,9 @@ describe("Clean the list against MongoDB", () => {
     expect(issue.table.rows[1][6]).toMatchObject({ component: "status" });
     expect(issue.actions).toEqual([
       {
-        form: expect.stringMatching(/\/issues\/[\w-]+$/),
-        command: "start",
+        component: "button",
+        name: "command",
+        value: "start",
         text: "Set to In progress",
       },
     ]);
@@ -200,8 +253,8 @@ describe("Clean the list against MongoDB", () => {
     ]);
 
     const missing = await act("244666513", "contact", { crmId: "" }, 400);
-    expect(missing.data.pageType).toBe("issue-contact");
-    expect(missing.data.crmId.errorMessage.text).toBe("Enter the CRM ID");
+    expect(read(missing.data).title).toBe("Contact customer");
+    expect(read(missing.data).crmId.errorMessage.text).toBe("Enter the CRM ID");
 
     const contacted = await act("244666513", "contact", {
       crmId: "CRM-1001",
@@ -257,13 +310,13 @@ describe("Clean the list against MongoDB", () => {
     const stale = await call("POST", `${path}/resolve`, { version: 0 }, 409);
 
     expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
-    expect(stale.data.status.text).toBe("In progress");
+    expect(read(stale.data).status.text).toBe("In progress");
   });
 
   it("refuses an action the issue does not offer", async () => {
     const refused = await act("824231248", "resolve", {}, 400);
 
-    expect(refused.data.pageType).toBe("issue");
+    expect(read(refused.data).actions[0].value).toBe("start");
     expect(refused.data.errorList).toHaveLength(1);
   });
 
@@ -363,7 +416,9 @@ describe("Clean the list against MongoDB", () => {
       { issue: tokens, assignee: "" },
       400,
     );
-    expect(none.data.assignee.errorMessage.text).toBe("Select a caseworker");
+    expect(read(none.data).assignee.errorMessage.text).toBe(
+      "Select a caseworker",
+    );
     expect(none.data.errorList).toEqual([
       { text: "Select a caseworker", href: "#assignee" },
     ]);
@@ -414,7 +469,7 @@ describe("Clean the list against MongoDB", () => {
       { issue: [token], assignee: sam.id },
       400,
     );
-    expect(refused.data.assignee.errorMessage.text).toBe(
+    expect(read(refused.data).assignee.errorMessage.text).toBe(
       "Select a caseworker from the list",
     );
   });

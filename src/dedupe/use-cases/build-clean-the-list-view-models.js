@@ -1,3 +1,4 @@
+import { resolveJSONPath } from "../../common/resolve-json.js";
 import {
   buildFieldRow,
   evaluateField,
@@ -11,9 +12,28 @@ import {
   issueTitle,
 } from "./dedupe-presentation.js";
 import { isOpen } from "./load-issues.js";
+import {
+  button,
+  buttonGroup,
+  caption,
+  form,
+  heading,
+  hidden,
+  insetText,
+  link,
+  paragraph,
+  select,
+  table,
+  text,
+  textarea,
+  textInput,
+} from "./page-components.js";
 
-// BFF view models for Clean the list. Everything the frontend shows is
-// decided here: copy, links, which actions are offered and table cells.
+// BFF view models for Clean the list. Every page is the same shape: a
+// title, an optional back link and tabs, an error list, and the platform
+// components to render. The page's type decides the interactive parts (its
+// table, form and actions); its configured `title` and `content` decide the
+// words around them.
 
 const assigneeName = (issue) => issue.assignee?.name ?? "Not assigned";
 
@@ -56,10 +76,32 @@ const issueLabel = (page, membership, issue) =>
     .filter(Boolean)
     .join(": ");
 
-const backToList = (page) => ({
-  href: hrefs.page(page),
-  text: `Back to ${page.title.toLowerCase()}`,
+// What a page's configured title and content read with `@.`. The names are
+// checked at publish time (`pageContentFields`).
+const issueContentSubject = (page, membership, issue) => ({
+  title: issueTitle(page.definition, membership.key),
+  name: issueName(page, membership, issue) ?? "",
+  status: page.definition.journey.status(issue.statusFor(membership)).text,
+  assignee: assigneeName(issue),
+  applications: membership.cases.length,
 });
+
+// The page's configured content, resolved by the platform against the
+// page's subject. A conditional left out resolves to nothing.
+const configuredContent = async (node, subject) => {
+  if (!node.config.content) return [];
+  const resolved = await resolveJSONPath({
+    root: {},
+    row: subject,
+    path: node.config.content,
+  });
+  return resolved.filter(Boolean);
+};
+
+const configuredTitle = async (node, subject, fallback) =>
+  node.config.title
+    ? resolveJSONPath({ root: {}, row: subject, path: node.config.title })
+    : fallback;
 
 // A page's parent, where its back and cancel links go.
 const parentHref = (page, node, key) =>
@@ -74,14 +116,13 @@ const errorList = (error) =>
     ? [{ text: error.message, href: `#${error.field ?? "main-content"}` }]
     : [];
 
-const keyLabels = (page) =>
-  page.definition.keys.map(({ label }) => `${label}s`).join(" and ");
+const cancelLink = (textValue, href) => link(textValue, href);
 
 // Bulk reassign is a column the BFF adds for users who can make changes.
-const withSelectColumn = (table, rows, page) => ({
-  ...table,
-  head: [{ text: "Reassign" }, ...table.head],
-  rows: table.rows.map((cells, index) => [
+const withSelectColumn = (resolved, rows, page) => ({
+  ...resolved,
+  head: [{ text: "Reassign" }, ...resolved.head],
+  rows: resolved.rows.map((cells, index) => [
     {
       component: "checkbox",
       id: `issue-${index + 1}`,
@@ -103,7 +144,7 @@ export const buildSummaryViewModel = async ({
 }) => {
   const definition = node.table;
   const target = node.config.rowLink && rowLinkTarget(page, node);
-  const select = node.config.select;
+  const selectTo = canWork && node.config.select;
   const rows = sortRows(
     entries.map(({ membership, issue }) => ({
       ...buildFieldRow(
@@ -116,43 +157,64 @@ export const buildSummaryViewModel = async ({
     definition,
     (row) => row.key.hash,
   );
-  const table = await resolveTable(definition, rows, { caption: page.title });
-  const done = entries.filter((entry) => !isOpen(entry)).length;
+  const resolved = await resolveTable(definition, rows, {
+    caption: page.title,
+  });
+  const subject = {
+    total: entries.length,
+    resolved: entries.filter((entry) => !isOpen(entry)).length,
+  };
 
   return {
-    pageType: "clean-the-list",
     title: page.title,
     navigation,
-    intro: `Where ${keyLabels(page)} have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it resolved.`,
-    progress: `${done} of ${entries.length} issues resolved.`,
-    assign:
-      canWork && select
-        ? {
-            action: hrefs.to(page, page.definition.pages.get(select.page)),
-            buttonText: select.text,
-          }
-        : null,
-    table: canWork && select ? withSelectColumn(table, rows, page) : table,
-    emptyText: "There are no issues to check.",
+    errorList: [],
+    components: [
+      heading(page.title),
+      ...(await configuredContent(node, subject)),
+      ...(selectTo
+        ? [
+            form({
+              id: "assign-issues",
+              method: "GET",
+              action: hrefs.to(page, page.definition.pages.get(selectTo.page)),
+              components: [button({ text: selectTo.text })],
+            }),
+          ]
+        : []),
+      rows.length
+        ? table(selectTo ? withSelectColumn(resolved, rows, page) : resolved)
+        : paragraph("There are no issues to check."),
+    ],
   };
 };
 
 // The configured actions for the issue's status, in their configured order.
 // A command with a configured page (a form or a confirmation) opens it; one
 // without posts straight to the issue page.
-const issueActions = (page, node, membership, issue, canWork) => {
-  if (!canWork) return [];
-  const { key } = membership;
-  return issue.actionsFor(membership).map(({ command, text, variant }) => {
+const issueActions = (page, membership, issue) =>
+  issue.actionsFor(membership).map(({ command, text: label, variant }) => {
     const commandPage = page.definition.pages.commandPage(command);
-    return {
-      text,
-      ...(commandPage
-        ? { href: hrefs.to(page, commandPage, key) }
-        : { form: hrefs.to(page, node, key), command }),
-      ...(variant && { classes: `govuk-button--${variant}` }),
-    };
+    const classes = variant && `govuk-button--${variant}`;
+    return commandPage
+      ? button({
+          text: label,
+          href: hrefs.to(page, commandPage, membership.key),
+          classes,
+        })
+      : button({ text: label, classes, name: "command", buttonValue: command });
   });
+
+const actionsForm = (page, node, membership, issue, canWork) => {
+  const actions = canWork ? issueActions(page, membership, issue) : [];
+  if (!actions.length) return [];
+  return [
+    form({
+      action: hrefs.to(page, node, membership.key),
+      hiddenFields: [hidden("version", issue.version)],
+      components: [buttonGroup(actions)],
+    }),
+  ];
 };
 
 export const buildIssueViewModel = async ({
@@ -174,167 +236,212 @@ export const buildIssueViewModel = async ({
     (row) => row.caseRef,
   );
   const title = issueTitle(page.definition, membership.key);
+  const name = issueName(page, membership, issue);
   const status = issue.statusFor(membership);
 
   return {
-    pageType: "issue",
     title,
     navigation,
     backLink: {
       href: parentHref(page, node, membership.key),
       text: `Back to ${page.title.toLowerCase()}`,
     },
-    heading: title,
-    status: issueStatusComponent(page.definition.journey, status),
-    name: issueName(page, membership, issue),
-    assignedTo: assigneeName(issue),
-    notice: issue.needsRecheck(membership)
-      ? "A new application has been added since this issue was resolved. Check it, then mark the issue resolved again."
-      : null,
-    table: await resolveTable(definition, rows, {
-      caption: `Applications for ${title}`,
-    }),
-    version: issue.version,
-    actions: issueActions(page, node, membership, issue, canWork),
-  };
-};
-
-export const buildContactViewModel = ({
-  page,
-  node,
-  membership,
-  issue,
-  form = {},
-  error,
-}) => {
-  const issueHref = parentHref(page, node, membership.key);
-  const crmError =
-    error?.field === "crmId" ? { text: error.message } : undefined;
-  const noteError =
-    error?.field === "note" ? { text: error.message } : undefined;
-  return {
-    pageType: "issue-contact",
-    title: "Contact customer",
-    backLink: { href: issueHref, text: "Back" },
-    caption: issueLabel(page, membership, issue),
-    steps: [
-      "Write to the customer using the CRM and ask them which applications they would like to take forward.",
-      "When you have done this, enter the CRM ID here and add any comments needed.",
+    errorList: [],
+    components: [
+      heading(null, {
+        items: [
+          text(`${title}:`),
+          issueStatusComponent(page.definition.journey, status),
+        ],
+      }),
+      ...(name ? [paragraph(name)] : []),
+      paragraph([
+        text("Assigned to:", "govuk-!-font-weight-bold"),
+        text(` ${assigneeName(issue)}`),
+      ]),
+      ...(issue.needsRecheck(membership)
+        ? [
+            insetText(
+              "A new application has been added since this issue was resolved. Check it, then mark the issue resolved again.",
+            ),
+          ]
+        : []),
+      ...(await configuredContent(
+        node,
+        issueContentSubject(page, membership, issue),
+      )),
+      table(
+        await resolveTable(definition, rows, {
+          caption: `Applications for ${title}`,
+        }),
+      ),
+      ...actionsForm(page, node, membership, issue, canWork),
     ],
-    form: {
-      action: hrefs.to(page, node, membership.key),
-      version: issue.version,
-    },
-    crmId: {
-      id: "crmId",
-      name: "crmId",
-      label: { text: "CRM ID", classes: "govuk-label--s" },
-      classes: "govuk-input--width-20",
-      attributes: { maxlength: "40", autocomplete: "off" },
-      value: form.crmId ?? "",
-      errorMessage: crmError,
-    },
-    note: {
-      id: "note",
-      name: "note",
-      label: { text: "Note (optional)", classes: "govuk-label--s" },
-      hint: {
-        text: `This is saved as a case note on each of the ${membership.cases.length} applications.`,
-      },
-      rows: 5,
-      value: form.note ?? "",
-      errorMessage: noteError,
-    },
-    submitText: "Confirm",
-    cancel: { href: issueHref, text: "Cancel and return" },
-    errorList: errorList(error),
   };
 };
 
-export const buildResolveViewModel = ({
+// What each command's page asks for before it runs. The page's words come
+// from its configured title and content.
+const commandFields = {
+  contact: ({ membership, values, error }) => [
+    textInput(
+      {
+        id: "crmId",
+        name: "crmId",
+        label: { text: "CRM ID", classes: "govuk-label--s" },
+        classes: "govuk-input--width-20",
+        attributes: { maxlength: "40", autocomplete: "off" },
+        value: values.crmId ?? "",
+      },
+      error,
+    ),
+    textarea(
+      {
+        id: "note",
+        name: "note",
+        label: { text: "Note (optional)", classes: "govuk-label--s" },
+        hint: {
+          text: `This is saved as a case note on each of the ${membership.cases.length} applications.`,
+        },
+        rows: 5,
+        value: values.note ?? "",
+      },
+      error,
+    ),
+  ],
+  resolve: () => [],
+};
+
+// A command's page: the configured title and content, the fields the
+// command needs, and Confirm, under the issue as a caption.
+export const buildCommandViewModel = async ({
   page,
   node,
   membership,
   issue,
+  form: values = {},
   error,
 }) => {
   const issueHref = parentHref(page, node, membership.key);
+  const subject = issueContentSubject(page, membership, issue);
+  const title = await configuredTitle(node, subject, subject.title);
   return {
-    pageType: "issue-resolve",
-    title: `Are you sure ${issueTitle(page.definition, membership.key)} is resolved?`,
+    title,
     backLink: { href: issueHref, text: "Back" },
-    name: issueName(page, membership, issue),
-    body: "It will be set to Resolved and become read only. If another application arrives for it, it will be set to Recheck required.",
-    form: {
-      action: hrefs.to(page, node, membership.key),
-      version: issue.version,
-    },
-    submitText: "Confirm",
-    cancel: { href: issueHref, text: "Cancel and return" },
     errorList: errorList(error),
+    components: [
+      caption(issueLabel(page, membership, issue)),
+      heading(title),
+      ...(await configuredContent(node, subject)),
+      form({
+        action: hrefs.to(page, node, membership.key),
+        hiddenFields: [hidden("version", issue.version)],
+        components: [
+          ...commandFields[node.command]({ membership, values, error }),
+          buttonGroup([
+            button({ text: "Confirm" }),
+            cancelLink("Cancel and return", issueHref),
+          ]),
+        ],
+      }),
+    ],
   };
 };
 
-export const buildAssignViewModel = ({
-  page,
-  node,
-  entries,
-  users,
-  form = {},
-  error,
-}) => {
-  const anyAssigned = entries.some(({ issue }) => issue.assignee);
-  const verb = anyAssigned ? "Reassign" : "Assign";
-  const tokens = entries.map(({ membership }) => membership.key.token);
-  const without = (token) =>
-    `${hrefs.to(page, node)}?${tokens
-      .filter((other) => other !== token)
-      .map((other) => `issue=${other}`)
-      .join("&")}`;
-
-  return {
-    pageType: "assign-issues",
-    title: `${verb} ${entries.length === 1 ? "issue" : "issues"}`,
-    backLink: { ...backToList(page), href: parentHref(page, node) },
-    emptyText: entries.length
-      ? null
-      : "No issues were selected. Return to the list, select one or more issues, then choose Reassign issues.",
-    inset: `${verb}ing ${entries.length} selected ${entries.length === 1 ? "issue" : "issues"}.`,
+const selectedTable = (page, entries, without) =>
+  table({
+    caption: "Selected issues",
+    captionClasses: "govuk-visually-hidden",
     head: [
       { text: "Issue" },
       { text: "Current assignee" },
-      { html: '<span class="govuk-visually-hidden">Actions</span>' },
-    ],
-    rows: entries.map(({ membership, issue }) => ({
-      issue: issueLabel(page, membership, issue),
-      assignee: assigneeName(issue),
-      remove: {
-        href: without(membership.key.token),
-        text: "Remove",
-        hiddenText: ` ${issueTitle(page.definition, membership.key)} from the list`,
+      {
+        component: "text",
+        text: "Actions",
+        classes: "govuk-visually-hidden",
       },
-    })),
-    form: { action: hrefs.to(page, node), issues: tokens },
-    assignee: {
+    ],
+    rows: entries.map(({ membership, issue }) => [
+      text(issueLabel(page, membership, issue)),
+      text(assigneeName(issue)),
+      link("Remove", without(membership.key.token), {
+        visuallyHiddenText: ` ${issueTitle(page.definition, membership.key)} from the list`,
+      }),
+    ]),
+  });
+
+const caseworkerPicker = (users, values, error) =>
+  select(
+    {
       id: "assignee",
       name: "assignee",
       label: { text: "Caseworker", classes: "govuk-label--s" },
       hint: { text: "Start typing a name, or pick from the list." },
-      // A select that the frontend turns into an autocomplete; without
-      // JavaScript it stays a select.
       autocomplete: true,
       items: [
         { value: "", text: "" },
         ...users.map((user) => ({
           value: user.id,
           text: user.name,
-          selected: user.id === form.assignee,
+          selected: user.id === values.assignee,
         })),
       ],
-      errorMessage: error ? { text: error.message } : undefined,
     },
-    submitText: verb,
-    cancel: { href: parentHref(page, node), text: "Cancel" },
+    error,
+  );
+
+export const buildAssignViewModel = ({
+  page,
+  node,
+  entries,
+  users,
+  form: values = {},
+  error,
+}) => {
+  const anyAssigned = entries.some(({ issue }) => issue.assignee);
+  const verb = anyAssigned ? "Reassign" : "Assign";
+  const noun = entries.length === 1 ? "issue" : "issues";
+  const tokens = entries.map(({ membership }) => membership.key.token);
+  const listHref = parentHref(page, node);
+  const without = (token) =>
+    `${hrefs.to(page, node)}?${tokens
+      .filter((other) => other !== token)
+      .map((other) => `issue=${other}`)
+      .join("&")}`;
+  const title = `${verb} ${noun}`;
+
+  const body = entries.length
+    ? [
+        insetText(`${verb}ing ${entries.length} selected ${noun}.`),
+        selectedTable(page, entries, without),
+        form({
+          action: hrefs.to(page, node),
+          hiddenFields: tokens.map((token) => hidden("issue", token)),
+          components: [
+            caseworkerPicker(users, values, error),
+            buttonGroup([
+              button({ text: verb }),
+              cancelLink("Cancel", listHref),
+            ]),
+          ],
+        }),
+      ]
+    : [
+        paragraph([
+          text(
+            "No issues were selected. Return to the list, select one or more issues, then choose Reassign issues. ",
+          ),
+          link("Return to the list", listHref),
+        ]),
+      ];
+
+  return {
+    title,
+    backLink: {
+      href: listHref,
+      text: `Back to ${page.title.toLowerCase()}`,
+    },
     errorList: errorList(error),
+    components: [heading(title), ...body],
   };
 };
