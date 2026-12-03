@@ -1,32 +1,19 @@
-// Which applications currently make up an issue. Calculated on every read
-// from the cases themselves; it is never stored, so a late application or a
-// withdrawal is reflected straight away.
+// Which live applications currently make up an issue. Calculated on every
+// read from the cases themselves; it is never stored, so a late application
+// or a withdrawal is reflected straight away. Cases in an excluded status
+// (withdrawn, rejected) are never members.
 //
 // Each member is a narrow projection of a case: id, caseRef, createdAt,
 // statusCode and the payload fields the configuration reads (`payload`).
 export class IssueMembership {
-  constructor(key, members, definition) {
+  constructor(key, members) {
     this.key = key;
     this.cases = members;
-    this.definition = definition;
   }
 
-  // An issue exists while more than one application shares the key, whatever
-  // their status, so rejecting a duplicate does not make the issue vanish.
+  // An issue exists while two or more live applications share the key.
   get isIssue() {
     return this.cases.length > 1;
-  }
-
-  get openCases() {
-    return this.cases.filter(
-      (kase) => !this.definition.isClosed(kase.statusCode),
-    );
-  }
-
-  get closedCases() {
-    return this.cases.filter((kase) =>
-      this.definition.isClosed(kase.statusCode),
-    );
   }
 
   get caseRefs() {

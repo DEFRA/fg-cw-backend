@@ -6,7 +6,7 @@
       "scope": {
         "phase": "PRE_AWARD",
         "stage": "REVIEW_APPLICATION",
-        "closedStatuses": [
+        "excludeStatuses": [
           "APPLICATION_REJECTED",
           "APPLICATION_WITHDRAWN",
           "WITHDRAWAL_REQUESTED"
@@ -24,8 +24,8 @@
         "fields": {
           "sbi": "@.key.sbi",
           "applications": "function:count(@.cases)",
-          "openValue": {
-            "value": "function:sum(@.openCases, '@.payload.answers.totalGrantValue')",
+          "totalValue": {
+            "value": "function:sum(@.cases, '@.payload.answers.totalGrantValue')",
             "format": "pounds"
           },
           "assignee": "@.assignee.name",
@@ -53,7 +53,7 @@
               },
               {
                 "component": "hint",
-                "text": "@.applications applications, @.openValue"
+                "text": "@.applications applications, @.totalValue"
               }
             ]
           },

@@ -17,13 +17,13 @@ describe("Issue", () => {
     expect(issue.actionsFor(two)).toEqual([IssueAction.START]);
   });
 
-  it("follows start, contact, complete and re-open", () => {
+  it("follows start, contact and resolve", () => {
     const issue = Issue.notStarted(key);
 
     issue.start(two, actor);
     expect(issue.actionsFor(two)).toEqual([
       IssueAction.CONTACT,
-      IssueAction.COMPLETE,
+      IssueAction.RESOLVE,
     ]);
 
     issue.recordCustomerContact(
@@ -31,20 +31,17 @@ describe("Issue", () => {
       new CustomerContact({ crmId: "CRM-1" }),
       actor,
     );
-    expect(issue.status).toBe(IssueStatus.CONTACTED);
-    expect(issue.actionsFor(two)).toEqual([IssueAction.COMPLETE]);
+    expect(issue.status).toBe(IssueStatus.CONTACTED_CUSTOMER);
+    expect(issue.actionsFor(two)).toEqual([IssueAction.RESOLVE]);
 
-    issue.complete(two, actor);
-    expect(issue.status).toBe(IssueStatus.COMPLETED);
-    expect(issue.completedCaseRefs).toEqual(["A", "B"]);
-
-    issue.reopen(two, actor);
-    expect(issue.status).toBe(IssueStatus.IN_PROGRESS);
+    issue.resolve(two, actor);
+    expect(issue.status).toBe(IssueStatus.RESOLVED);
+    expect(issue.resolvedCaseRefs).toEqual(["A", "B"]);
+    expect(issue.actionsFor(two)).toEqual([]);
     expect(issue.history.map(({ type }) => type)).toEqual([
       "START",
       "CONTACT",
-      "COMPLETE",
-      "REOPEN",
+      "RESOLVE",
     ]);
     expect(issue.history[1].data).toEqual({ crmId: "CRM-1" });
   });
@@ -52,7 +49,7 @@ describe("Issue", () => {
   it("refuses an action the status does not allow", () => {
     const issue = Issue.notStarted(key);
 
-    expect(() => issue.complete(two, actor)).toThrow(IssueRuleError);
+    expect(() => issue.resolve(two, actor)).toThrow(IssueRuleError);
     expect(() =>
       issue.recordCustomerContact(
         two,
@@ -62,38 +59,40 @@ describe("Issue", () => {
     ).toThrow(IssueRuleError);
   });
 
-  it("can be completed without contacting the customer", () => {
+  it("can be resolved without contacting the customer", () => {
     const issue = Issue.notStarted(key);
     issue.start(two, actor);
-    issue.complete(two, actor);
+    issue.resolve(two, actor);
 
-    expect(issue.status).toBe(IssueStatus.COMPLETED);
+    expect(issue.status).toBe(IssueStatus.RESOLVED);
   });
 
-  it("is open again when an application arrives after completion", () => {
+  it("needs a recheck when a live application joins a resolved issue, keeping its assignee", () => {
     const issue = Issue.notStarted(key);
+    issue.assignTo("u1", [{ id: "u1", name: "Alex Morgan" }], actor);
     issue.start(two, actor);
-    issue.complete(two, actor);
+    issue.resolve(two, actor);
     const three = membership("A", "B", "C");
 
-    expect(issue.statusFor(two)).toBe(IssueStatus.COMPLETED);
-    expect(issue.statusFor(three)).toBe(IssueStatus.IN_PROGRESS);
+    expect(issue.statusFor(two)).toBe(IssueStatus.RESOLVED);
+    expect(issue.statusFor(three)).toBe(IssueStatus.RECHECK_REQUIRED);
     expect(issue.actionsFor(three)).toEqual([
       IssueAction.CONTACT,
-      IssueAction.COMPLETE,
+      IssueAction.RESOLVE,
     ]);
 
-    issue.complete(three, actor);
-    expect(issue.completedCaseRefs).toEqual(["A", "B", "C"]);
-    expect(issue.history.at(-2).type).toBe("REOPENED_BY_NEW_APPLICATION");
+    issue.resolve(three, actor);
+    expect(issue.resolvedCaseRefs).toEqual(["A", "B", "C"]);
+    expect(issue.history.at(-2).type).toBe("RECHECK_REQUIRED");
+    expect(issue.assignee.name).toBe("Alex Morgan");
   });
 
-  it("stays completed when an application leaves the issue", () => {
+  it("stays resolved when an application is withdrawn", () => {
     const issue = Issue.notStarted(key);
     issue.start(two, actor);
-    issue.complete(membership("A", "B", "C"), actor);
+    issue.resolve(membership("A", "B", "C"), actor);
 
-    expect(issue.statusFor(two)).toBe(IssueStatus.COMPLETED);
+    expect(issue.statusFor(two)).toBe(IssueStatus.RESOLVED);
   });
 
   it("assigns only an eligible user", () => {

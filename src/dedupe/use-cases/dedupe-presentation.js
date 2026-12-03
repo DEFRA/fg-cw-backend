@@ -5,9 +5,16 @@ import { IssueStatus } from "../models/issue.js";
 
 export const issueStatusTag = {
   [IssueStatus.NOT_STARTED]: { text: "Not started", colour: "blue" },
-  [IssueStatus.IN_PROGRESS]: { text: "In progress", colour: "turquoise" },
-  [IssueStatus.CONTACTED]: { text: "Contacted customer", colour: "yellow" },
-  [IssueStatus.COMPLETED]: { text: "Completed", colour: "green" },
+  [IssueStatus.IN_PROGRESS]: { text: "In progress", colour: "light-blue" },
+  [IssueStatus.CONTACTED_CUSTOMER]: {
+    text: "Contacted customer",
+    colour: "yellow",
+  },
+  [IssueStatus.RESOLVED]: { text: "Resolved", colour: "green" },
+  [IssueStatus.RECHECK_REQUIRED]: {
+    text: "Recheck required",
+    colour: "orange",
+  },
 };
 
 export const issueStatusComponent = (status) => ({

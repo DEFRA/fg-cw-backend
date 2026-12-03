@@ -24,7 +24,7 @@ export const buildNavigation = async ({
         text: tab.title,
         href: hrefs.page(page),
         ...(open && {
-          badge: { text: String(open), label: "Issues not completed:" },
+          badge: { text: String(open), label: "Issues not resolved:" },
         }),
       };
     }),

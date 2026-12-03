@@ -5,10 +5,13 @@ import { IssueMembership } from "../models/issue-membership.js";
 // Reads Clean the list membership straight from the cases collection: only
 // the payload fields a definition reads are projected, never a whole payload.
 
+// Only live cases count: excluded statuses (withdrawn, rejected) are not part
+// of any issue and do not count towards the minimum of two.
 const scope = (caseType, definition) => ({
   workflowCode: caseType,
   currentPhase: definition.scope.phase,
   currentStage: definition.scope.stage,
+  currentStatus: { $nin: definition.scope.excludeStatuses },
 });
 
 // A path inside another one adds nothing, and Mongo refuses overlapping paths.
@@ -91,7 +94,7 @@ export const findMemberships = async (caseType, definition) => {
 
   return groups.map(
     ({ _id, members }) =>
-      new IssueMembership(new IssueKey(caseType, _id), members, definition),
+      new IssueMembership(new IssueKey(caseType, _id), members),
   );
 };
 
@@ -112,5 +115,5 @@ export const findMembership = async (key, definition, session) => {
     )
     .toArray();
 
-  return new IssueMembership(key, members, definition);
+  return new IssueMembership(key, members);
 };

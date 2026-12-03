@@ -55,7 +55,6 @@ describe("CleanTheListDefinition", () => {
     expect(definition.issue.fields.submitted).toEqual({
       source: { kind: "path", path: "createdAt" },
     });
-    expect(definition.isClosed("APPLICATION_REJECTED")).toBe(true);
     expect(() => definition.assertFits(workflow)).not.toThrow();
   });
 
@@ -159,7 +158,7 @@ describe("CleanTheListDefinition", () => {
 
   it("refuses a scope the workflow does not have", () => {
     const definition = CleanTheListDefinition.compile(
-      withChange((c) => (c.scope.closedStatuses = ["NOT_A_STATUS"])),
+      withChange((c) => (c.scope.excludeStatuses = ["NOT_A_STATUS"])),
     );
 
     expect(() => definition.assertFits(workflow)).toThrow(

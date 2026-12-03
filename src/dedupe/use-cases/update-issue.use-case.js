@@ -12,7 +12,7 @@ import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { IssueAction } from "../models/issue.js";
 import { saveIssue } from "../repositories/issue.repository.js";
 import {
-  buildCompleteViewModel,
+  buildResolveViewModel,
   buildContactViewModel,
 } from "./build-clean-the-list-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
@@ -23,7 +23,7 @@ import { renderIssuePage } from "./view-clean-the-list.use-case.js";
 
 const forms = {
   [IssueAction.CONTACT]: buildContactViewModel,
-  [IssueAction.COMPLETE]: buildCompleteViewModel,
+  [IssueAction.RESOLVE]: buildResolveViewModel,
 };
 
 const renderForm = async (page, key, command, form, error) => {
@@ -46,10 +46,10 @@ export const viewIssueFormUseCase = async (command) => {
   return renderForm(page, key, command);
 };
 
-// Where each action lands, as in the prototype: completing goes back to the
+// Where each action lands, as in the prototype: resolving goes back to the
 // list, everything else stays on the issue.
 const landing = (page, key, action) =>
-  action === IssueAction.COMPLETE ? hrefs.page(page) : hrefs.issue(page, key);
+  action === IssueAction.RESOLVE ? hrefs.page(page) : hrefs.issue(page, key);
 
 const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
 
@@ -85,11 +85,8 @@ const apply = async (command, session) => {
     case IssueAction.START:
       issue.start(membership, by);
       break;
-    case IssueAction.COMPLETE:
-      issue.complete(membership, by);
-      break;
-    case IssueAction.REOPEN:
-      issue.reopen(membership, by);
+    case IssueAction.RESOLVE:
+      issue.resolve(membership, by);
       break;
     case IssueAction.CONTACT: {
       const contact = new CustomerContact(command.payload);

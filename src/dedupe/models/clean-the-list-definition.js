@@ -56,7 +56,7 @@ const splitPath = (value, location) => {
 // issue page's case also sees its issue under `issue.`.
 const statusPaths = ["status", "status.code", "status.text", "status.colour"];
 const casePaths = new Set(["caseRef", "createdAt", ...statusPaths]);
-const issueCollections = ["cases", "openCases", "closedCases"];
+const issueCollections = ["cases"];
 
 const issuePaths = (keys) =>
   new Set([
@@ -284,10 +284,6 @@ export class CleanTheListDefinition {
     return this.keys.map((key) => key.name);
   }
 
-  isClosed(statusCode) {
-    return this.scope.closedStatuses.includes(statusCode);
-  }
-
   // Configuration that names positions the workflow does not have is a
   // publishing error, rather than a page that quietly shows nothing.
   assertFits(workflow) {
@@ -295,11 +291,14 @@ export class CleanTheListDefinition {
       .find((phase) => phase.code === this.scope.phase)
       ?.stages.find((item) => item.code === this.scope.stage);
     if (!stage) invalid("scope", "the phase and stage are not in the workflow");
-    const unknown = this.scope.closedStatuses.filter(
+    const unknown = this.scope.excludeStatuses.filter(
       (code) => !stage.statuses.some((status) => status.code === code),
     );
     if (unknown.length) {
-      invalid("scope.closedStatuses", `${unknown.join(", ")} not in the stage`);
+      invalid(
+        "scope.excludeStatuses",
+        `${unknown.join(", ")} not in the stage`,
+      );
     }
   }
 }

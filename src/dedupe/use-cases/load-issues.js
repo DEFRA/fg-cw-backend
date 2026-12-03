@@ -22,5 +22,6 @@ export const loadIssue = async (page, key, session) => {
   return { membership, issue: await findIssue(key, session) };
 };
 
+// Recheck required counts as not resolved.
 export const isOpen = ({ membership, issue }) =>
-  issue.statusFor(membership) !== IssueStatus.COMPLETED;
+  issue.statusFor(membership) !== IssueStatus.RESOLVED;

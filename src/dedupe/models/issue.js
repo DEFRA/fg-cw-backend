@@ -3,40 +3,41 @@ import { IssueConflictError, IssueRuleError } from "./dedupe-errors.js";
 export const IssueStatus = Object.freeze({
   NOT_STARTED: "NOT_STARTED",
   IN_PROGRESS: "IN_PROGRESS",
-  CONTACTED: "CONTACTED",
-  COMPLETED: "COMPLETED",
+  CONTACTED_CUSTOMER: "CONTACTED_CUSTOMER",
+  RESOLVED: "RESOLVED",
+  RECHECK_REQUIRED: "RECHECK_REQUIRED",
 });
 
 export const IssueAction = Object.freeze({
   START: "start",
   CONTACT: "contact",
-  COMPLETE: "complete",
-  REOPEN: "reopen",
+  RESOLVE: "resolve",
 });
 
 const allowed = {
   [IssueStatus.NOT_STARTED]: [IssueAction.START],
-  [IssueStatus.IN_PROGRESS]: [IssueAction.CONTACT, IssueAction.COMPLETE],
-  [IssueStatus.CONTACTED]: [IssueAction.COMPLETE],
-  [IssueStatus.COMPLETED]: [IssueAction.REOPEN],
+  [IssueStatus.IN_PROGRESS]: [IssueAction.CONTACT, IssueAction.RESOLVE],
+  [IssueStatus.CONTACTED_CUSTOMER]: [IssueAction.RESOLVE],
+  [IssueStatus.RESOLVED]: [],
+  [IssueStatus.RECHECK_REQUIRED]: [IssueAction.CONTACT, IssueAction.RESOLVE],
 };
 
 // One issue on Clean the list: the caseworker's progress through checking
-// the applications that share a key. The applications themselves belong to
-// their cases; the issue holds only its own state, owner and history.
+// the live applications that share a key. The applications themselves belong
+// to their cases; the issue holds only its own state, owner and history.
 export class Issue {
   constructor({
     key,
     status = IssueStatus.NOT_STARTED,
     assignee = null,
-    completedCaseRefs = [],
+    resolvedCaseRefs = [],
     history = [],
     version = 0,
   }) {
     this.key = key;
     this.status = status;
     this.assignee = assignee;
-    this.completedCaseRefs = completedCaseRefs;
+    this.resolvedCaseRefs = resolvedCaseRefs;
     this.history = history;
     this.version = version;
   }
@@ -45,16 +46,21 @@ export class Issue {
     return new Issue({ key });
   }
 
-  // A completed issue is open again once an application arrives that was
-  // not part of it when it was completed: that application has not been
-  // checked. Pure, so a read can show it without saving anything.
+  // A resolved issue needs checking again once a live application joins that
+  // was not part of it when it was resolved. A withdrawal never reopens it:
+  // the membership only shrinks, and below two cases there is no issue at all.
+  // Pure, so a read can show it without saving anything.
   statusFor(membership) {
     const arrived = membership.caseRefs.some(
-      (caseRef) => !this.completedCaseRefs.includes(caseRef),
+      (caseRef) => !this.resolvedCaseRefs.includes(caseRef),
     );
-    return this.status === IssueStatus.COMPLETED && arrived
-      ? IssueStatus.IN_PROGRESS
+    return this.status === IssueStatus.RESOLVED && arrived
+      ? IssueStatus.RECHECK_REQUIRED
       : this.status;
+  }
+
+  needsRecheck(membership) {
+    return this.statusFor(membership) !== this.status;
   }
 
   actionsFor(membership) {
@@ -62,10 +68,11 @@ export class Issue {
   }
 
   // Every command reconciles first, so it acts on what the caseworker saw.
+  // The assignee is kept.
   #reconcile(membership, at) {
-    if (this.statusFor(membership) !== this.status) {
-      this.#record("REOPENED_BY_NEW_APPLICATION", "System", at);
-      this.status = IssueStatus.IN_PROGRESS;
+    if (this.needsRecheck(membership)) {
+      this.#record("RECHECK_REQUIRED", "System", at);
+      this.status = IssueStatus.RECHECK_REQUIRED;
     }
   }
 
@@ -79,7 +86,7 @@ export class Issue {
     this.#reconcile(membership, at);
     if (!allowed[this.status].includes(action)) {
       throw new IssueRuleError(
-        `An issue that is ${this.status.toLowerCase().replace("_", " ")} cannot be changed that way`,
+        `An issue that is ${this.status.toLowerCase().replaceAll("_", " ")} cannot be changed that way`,
       );
     }
     this.status = to;
@@ -100,28 +107,19 @@ export class Issue {
       IssueAction.CONTACT,
       membership,
       actor,
-      IssueStatus.CONTACTED,
+      IssueStatus.CONTACTED_CUSTOMER,
       { crmId: contact.crmId },
     );
   }
 
-  complete(membership, actor) {
+  resolve(membership, actor) {
     this.#transition(
-      IssueAction.COMPLETE,
+      IssueAction.RESOLVE,
       membership,
       actor,
-      IssueStatus.COMPLETED,
+      IssueStatus.RESOLVED,
     );
-    this.completedCaseRefs = membership.caseRefs;
-  }
-
-  reopen(membership, actor) {
-    this.#transition(
-      IssueAction.REOPEN,
-      membership,
-      actor,
-      IssueStatus.IN_PROGRESS,
-    );
+    this.resolvedCaseRefs = membership.caseRefs;
   }
 
   // Owners come from the people who can work the case type; anyone else is

@@ -15,13 +15,11 @@ export const issueParams = pageParams.keys({
 });
 
 export const issueFormParams = issueParams.keys({
-  action: Joi.string().valid("contact", "complete").required(),
+  action: Joi.string().valid("contact", "resolve").required(),
 });
 
 export const issueActionParams = issueParams.keys({
-  action: Joi.string()
-    .valid("start", "contact", "complete", "reopen")
-    .required(),
+  action: Joi.string().valid("start", "contact", "resolve").required(),
 });
 
 export const issueActionPayload = Joi.object({

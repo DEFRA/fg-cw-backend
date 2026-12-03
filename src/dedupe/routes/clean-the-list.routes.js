@@ -67,7 +67,7 @@ export const cleanTheListRoutes = [
   {
     method: "GET",
     path: `${issue}/{action}`,
-    options: options("View an issue's contact or completion form", {
+    options: options("View an issue's contact or resolve form", {
       params: issueFormParams,
     }),
     handler: (request) =>
@@ -76,7 +76,7 @@ export const cleanTheListRoutes = [
   {
     method: "POST",
     path: `${issue}/{action}`,
-    options: options("Start, contact, complete or re-open an issue", {
+    options: options("Start, contact or resolve an issue", {
       params: issueActionParams,
       payload: issueActionPayload,
     }),

@@ -54,9 +54,9 @@ export const cleanTheListConfigurationSchema = Joi.object({
   scope: Joi.object({
     phase: Joi.string().required(),
     stage: Joi.string().required(),
-    // Applications in these statuses stay in their issue, but no longer count
-    // as open: they are left out of the issue's open value.
-    closedStatuses: Joi.array().items(Joi.string()).required(),
+    // Applications in these statuses (withdrawn, rejected) are not part of
+    // any issue and do not count towards the minimum of two.
+    excludeStatuses: Joi.array().items(Joi.string()).required(),
   }).required(),
   groupBy: Joi.array()
     .items(

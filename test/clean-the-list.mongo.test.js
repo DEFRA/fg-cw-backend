@@ -103,7 +103,7 @@ describe("Clean the list against MongoDB", () => {
         id: PAGE_KEY,
         text: "Clean the list",
         href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
-        badge: { text: "3", label: "Issues not completed:" },
+        badge: { text: "3", label: "Issues not resolved:" },
         current: false,
       },
     ]);
@@ -113,7 +113,7 @@ describe("Clean the list against MongoDB", () => {
     const view = await summary();
     const rows = await summaryRows();
 
-    expect(view.progress).toBe("0 of 3 issues completed.");
+    expect(view.progress).toBe("0 of 3 issues resolved.");
     expect(view.table.head.map(({ text }) => text)).toEqual([
       "Reassign",
       "Issue",
@@ -121,7 +121,7 @@ describe("Clean the list against MongoDB", () => {
       "Status",
     ]);
     expect(rows.map((row) => textOf(row.cells[0]))).toEqual([
-      "SBI 244666513 3 applications, £245,000",
+      "SBI 244666513 2 applications, £245,000",
       "SBI 613048257 2 applications, £320,000",
       "SBI 824231248 2 applications, £122,000",
     ]);
@@ -158,10 +158,10 @@ describe("Clean the list against MongoDB", () => {
       "Date",
       "Status",
     ]);
+    // The rejected WM-300243 shares the SBI but is not part of the issue.
     expect(issue.table.rows.map((cells) => cells[0].text)).toEqual([
       "WM-300241",
       "WM-300242",
-      "WM-300243",
     ]);
     const [first] = issue.table.rows;
     expect(first[0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
@@ -174,23 +174,19 @@ describe("Clean the list against MongoDB", () => {
     ]);
     expect(first[1].items.map(lineText)).toEqual(["E: 412427", "N: 287572"]);
     expect(first[5].text).toBe("2 Nov 2026");
-    expect(issue.table.rows[2][6]).toEqual({
-      component: "status",
-      text: "Rejected",
-      colour: "red",
-    });
+    expect(issue.table.rows[1][6]).toMatchObject({ component: "status" });
     expect(issue.actions).toEqual([
       { form: expect.stringMatching(/\/start$/), text: "Set to In progress" },
     ]);
   });
 
-  it("works an issue through contact and completion", async () => {
+  it("works an issue through contact to resolved", async () => {
     await act("244666513", "start");
     const started = await get(await issuePath("244666513"));
     expect(started.status.text).toBe("In progress");
     expect(started.actions.map(({ text }) => text)).toEqual([
       "Contact customer",
-      "Completed",
+      "Mark as resolved",
     ]);
 
     const missing = await act("244666513", "contact", { crmId: "" }, 400);
@@ -202,7 +198,7 @@ describe("Clean the list against MongoDB", () => {
       note: "Asked which application to keep",
     });
     expect(contacted.redirect).toMatch(/\/issues\/[\w-]+$/);
-    for (const caseRef of ["WM-300241", "WM-300242", "WM-300243"]) {
+    for (const caseRef of ["WM-300241", "WM-300242"]) {
       const kase = await findByCaseRefAndWorkflowCode(caseRef, CASE_TYPE);
       expect(kase.timeline[0].eventType).toBe("CUSTOMER_CONTACTED");
       expect(kase.timeline[0].comment.text).toBe(
@@ -210,25 +206,25 @@ describe("Clean the list against MongoDB", () => {
       );
     }
 
-    const completed = await act("244666513", "complete");
-    expect(completed.redirect).toBe(
+    const resolved = await act("244666513", "resolve");
+    expect(resolved.redirect).toBe(
       `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
     );
-    expect((await summary()).progress).toBe("1 of 3 issues completed.");
+    expect((await summary()).progress).toBe("1 of 3 issues resolved.");
     expect(
       (await get(`/types/${CASE_TYPE}/navigation`)).items[1].badge.text,
     ).toBe("2");
 
-    await act("244666513", "reopen");
-    expect((await get(await issuePath("244666513"))).status.text).toBe(
-      "In progress",
-    );
+    const after = await get(await issuePath("244666513"));
+    expect(after.status.text).toBe("Resolved");
+    expect(after.actions).toEqual([]);
+    // There is no manual re-open.
+    await act("244666513", "reopen", {}, 400);
     const stored = await db.collection("dedupe_issues").findOne();
     expect(stored.history.map(({ type }) => type)).toEqual([
       "START",
       "CONTACT",
-      "COMPLETE",
-      "REOPEN",
+      "RESOLVE",
     ]);
   });
 
@@ -236,22 +232,28 @@ describe("Clean the list against MongoDB", () => {
     const path = await issuePath("824231248");
     await call("POST", `${path}/start`, { version: 0 });
 
-    const stale = await call("POST", `${path}/complete`, { version: 0 }, 409);
+    const stale = await call("POST", `${path}/resolve`, { version: 0 }, 409);
 
     expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
     expect(stale.data.status.text).toBe("In progress");
   });
 
   it("refuses an action the issue does not offer", async () => {
-    const refused = await act("824231248", "complete", {}, 400);
+    const refused = await act("824231248", "resolve", {}, 400);
 
     expect(refused.data.pageType).toBe("issue");
     expect(refused.data.errorList).toHaveLength(1);
   });
 
-  it("opens a completed issue again when a new application arrives", async () => {
+  it("needs a recheck when a live application joins a resolved issue", async () => {
+    const [alex] = seed.colleagues;
+    const token = (await rowFor("613048257")).select.value;
+    await call("POST", `${page}/assignments`, {
+      issues: [token],
+      assigneeId: alex.id,
+    });
     await act("613048257", "start");
-    await act("613048257", "complete");
+    await act("613048257", "resolve");
     await seed.addCase({
       caseRef: "WM-300250",
       sbi: "613048257",
@@ -265,14 +267,45 @@ describe("Clean the list against MongoDB", () => {
 
     const issue = await get(await issuePath("613048257"));
 
-    expect(issue.status.text).toBe("In progress");
+    expect(issue.status.text).toBe("Recheck required");
+    expect(issue.assignedTo).toBe("Alex Morgan");
     expect(issue.notice).toMatch(/new application/);
+    expect(issue.actions.map(({ text }) => text)).toEqual([
+      "Contact customer",
+      "Mark as resolved",
+    ]);
     expect(issue.table.rows).toHaveLength(3);
     expect(issue.table.rows[2][4].items).toEqual([]);
-    expect((await summary()).progress).toBe("0 of 3 issues completed.");
+    expect((await summary()).progress).toBe("0 of 3 issues resolved.");
   });
 
-  it("keeps an issue when its duplicate is withdrawn, without counting its value", async () => {
+  it("does not reopen a resolved issue when an application is withdrawn", async () => {
+    await seed.addCase({
+      caseRef: "WM-300251",
+      sbi: "613048257",
+      business: "Hill Top Estates",
+      value: 30000,
+      score: 60,
+      statusCode: "APPLICATION_RECEIVED",
+      items: {},
+      createdAt: "2026-11-21T10:00:00.000Z",
+    });
+    await act("613048257", "start");
+    await act("613048257", "resolve");
+    await db
+      .collection("cases")
+      .updateOne(
+        { caseRef: "WM-300251" },
+        { $set: { currentStatus: "APPLICATION_WITHDRAWN" } },
+      );
+
+    const issue = await get(await issuePath("613048257"));
+
+    expect(issue.status.text).toBe("Resolved");
+    expect(issue.table.rows).toHaveLength(2);
+  });
+
+  it("drops an issue when withdrawals leave it with one live application", async () => {
     await db
       .collection("cases")
       .updateOne(
@@ -280,9 +313,8 @@ describe("Clean the list against MongoDB", () => {
         { $set: { currentStatus: "APPLICATION_WITHDRAWN" } },
       );
 
-    expect(textOf((await rowFor("824231248")).cells[0])).toBe(
-      "SBI 824231248 2 applications, £60,000",
-    );
+    expect(await rowFor("824231248")).toBeUndefined();
+    expect((await summary()).progress).toBe("0 of 2 issues resolved.");
   });
 
   it("reassigns several issues at once", async () => {

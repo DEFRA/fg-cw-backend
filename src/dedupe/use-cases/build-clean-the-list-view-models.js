@@ -35,8 +35,6 @@ const subjectsFor = (page, membership, issue) => {
     issue: subject,
   });
   subject.cases = membership.cases.map(toCase);
-  subject.openCases = membership.openCases.map(toCase);
-  subject.closedCases = membership.closedCases.map(toCase);
   return subject;
 };
 
@@ -112,8 +110,8 @@ export const buildSummaryViewModel = async ({
     pageType: "clean-the-list",
     title: page.title,
     navigation,
-    intro: `Where ${keyLabels(page)} have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it completed.`,
-    progress: `${done} of ${entries.length} issues completed.`,
+    intro: `Where ${keyLabels(page)} have more than one application, they are listed below. Each is an issue: assign it, contact the customer if you need to, then mark it resolved.`,
+    progress: `${done} of ${entries.length} issues resolved.`,
     assign: canWork
       ? { action: hrefs.assign(page), buttonText: "Reassign issues" }
       : null,
@@ -138,17 +136,11 @@ const issueActions = (page, membership, issue, canWork) => {
           text: "Contact customer",
           classes: primary(index),
         };
-      case IssueAction.COMPLETE:
-        return {
-          href: `${base}/complete`,
-          text: "Completed",
-          classes: primary(index),
-        };
       default:
         return {
-          form: `${base}/reopen`,
-          text: "Re-open checks",
-          cancel: backToList(page),
+          href: `${base}/resolve`,
+          text: "Mark as resolved",
+          classes: primary(index),
         };
     }
   });
@@ -183,10 +175,9 @@ export const buildIssueViewModel = async ({
     status: issueStatusComponent(status),
     name: issueName(page, membership, issue),
     assignedTo: assigneeName(issue),
-    notice:
-      status === issue.status
-        ? null
-        : "A new application has been added since this issue was completed. Check it, then mark the issue completed again.",
+    notice: issue.needsRecheck(membership)
+      ? "A new application has been added since this issue was resolved. Check it, then mark the issue resolved again."
+      : null,
     table: await resolveTable(definition, rows, {
       caption: `Applications for ${title}`,
     }),
@@ -243,15 +234,15 @@ export const buildContactViewModel = ({
   };
 };
 
-export const buildCompleteViewModel = ({ page, membership, issue, error }) => {
+export const buildResolveViewModel = ({ page, membership, issue, error }) => {
   const issueHref = hrefs.issue(page, membership.key);
   return {
-    pageType: "issue-complete",
-    title: `Are you sure ${issueTitle(page.definition, membership.key)} is completed?`,
+    pageType: "issue-resolve",
+    title: `Are you sure ${issueTitle(page.definition, membership.key)} is resolved?`,
     backLink: { href: issueHref, text: "Back" },
     name: issueName(page, membership, issue),
-    body: "It will be set to Completed and become read only until you re-open it.",
-    form: { action: `${issueHref}/complete`, version: issue.version },
+    body: "It will be set to Resolved and become read only. If another application arrives for it, it will be set to Recheck required.",
+    form: { action: `${issueHref}/resolve`, version: issue.version },
     submitText: "Confirm",
     cancel: { href: issueHref, text: "Cancel and return" },
     errorList: errorList(error),
