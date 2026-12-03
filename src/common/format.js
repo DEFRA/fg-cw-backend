@@ -34,6 +34,21 @@ export const formatFunctions = {
 
   percentage: (value) => (isBlank(value) ? "" : `${value}%`),
 
+  // Whole units with thousands separators, pounds unless another ISO
+  // currency code is given: 68900 -> "£68,900", money(EUR) -> "€68,900".
+  money: (value, currency = "GBP") =>
+    isBlank(value) || Number.isNaN(Number(value))
+      ? ""
+      : new Intl.NumberFormat("en-GB", {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 0,
+          minimumFractionDigits: 0,
+        }).format(Number(value)),
+
+  // The epic's name for whole pounds: 411500 -> "£411,500".
+  currency: (value) => formatFunctions.money(value),
+
   formatDateTime: (value) => {
     const date = new Date(value);
     const time = date
