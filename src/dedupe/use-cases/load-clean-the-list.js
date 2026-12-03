@@ -7,13 +7,17 @@ import { resolveAndFetchWorkflowUseCase } from "../../cases/use-cases/resolve-an
 import { IdpRoles } from "../../users/models/idp-roles.js";
 import { CleanTheListDefinition } from "../models/clean-the-list-definition.js";
 import { IssueRuleError } from "../models/dedupe-errors.js";
+import {
+  changesGroups,
+  DedupePage,
+  resolvePage,
+} from "../models/dedupe-pages.js";
 import { IssueKey } from "../models/issue-key.js";
-import { PageType } from "../models/page-tree.js";
 import { caseStatusView } from "./dedupe-presentation.js";
 
 const readRoles = [IdpRoles.Read, IdpRoles.ReadWrite];
 
-// Clean the list always works on the case type's current workflow: issues
+// Clean the list always works on the case type's current workflow: groups
 // span applications that may have been created under older versions.
 export const loadCurrentWorkflow = async (caseType) => {
   const current = await findCurrent(caseType);
@@ -26,17 +30,11 @@ export const loadCurrentWorkflow = async (caseType) => {
   );
 };
 
-const pageRoles = (workflow, tab) =>
-  tab.requiredRoles ?? workflow.requiredRoles;
-
-export const canOpenPage = (user, workflow, tab) =>
+// Anyone who can work the case type can see its dedupe page.
+export const canOpenPage = (user, workflow) =>
   AccessControl.canAccess(user, {
     idpRoles: readRoles,
     appRoles: workflow.requiredRoles,
-  }) &&
-  AccessControl.canAccess(user, {
-    idpRoles: readRoles,
-    appRoles: pageRoles(workflow, tab),
   });
 
 export const canWork = (user) => user.hasIdpRole(IdpRoles.ReadWrite);
@@ -54,7 +52,25 @@ export class CleanTheListPage {
     return IssueKey.fromToken(this.caseType, token, this.definition.keyNames);
   }
 
-  // The case's own status, as its workflow names it, for the configured fields.
+  // The roles that can assign groups and be assigned them: the page's
+  // `assign.requiredRoles`, otherwise the workflow's.
+  get assignRoles() {
+    return this.definition.assignRoles ?? this.workflow.requiredRoles;
+  }
+
+  // Assigning needs ReadWrite and, when set, the page's assign roles.
+  canAssign(user) {
+    return (
+      canWork(user) &&
+      (!this.definition.assignRoles ||
+        AccessControl.canAccess(user, {
+          idpRoles: [],
+          appRoles: this.definition.assignRoles,
+        }))
+    );
+  }
+
+  // The case's own status, as its workflow names it.
   caseStatus(statusCode) {
     const stage = this.workflow.phases
       .find((phase) => phase.code === this.definition.scope.phase)
@@ -67,27 +83,28 @@ export class CleanTheListPage {
 }
 
 export const pageFor = (workflow, pageKey) => {
-  const tab = workflow.caseListPages[pageKey];
+  const entry = workflow.dedupePages[pageKey];
   return new CleanTheListPage({
     caseType: workflow.code,
     pageKey,
-    title: tab.title,
-    definition: CleanTheListDefinition.compile(tab["page-type"].configuration),
+    title: entry.title,
+    definition: CleanTheListDefinition.compilePage(entry),
     workflow,
   });
 };
 
-// Same 404/403 answers as the case list filtered by type, then the page's
-// own roles. Writing needs ReadWrite as well.
+// Same 404/403 answers as the case list filtered by type. Writing needs
+// ReadWrite as well.
 export const loadCleanTheList = async (
   { caseType, pageKey, user },
   { write = false } = {},
 ) => {
   await buildCaseFilter({ user, caseType });
   const workflow = await loadCurrentWorkflow(caseType);
-  const tab = workflow.caseListPages[pageKey];
-  if (!tab) throw Boom.notFound(`Page "${pageKey}" not found`);
-  if (!canOpenPage(user, workflow, tab) || (write && !canWork(user))) {
+  if (!Object.hasOwn(workflow.dedupePages, pageKey)) {
+    throw Boom.notFound(`Page "${pageKey}" not found`);
+  }
+  if (!canOpenPage(user, workflow) || (write && !canWork(user))) {
     throw Boom.forbidden(`User ${user.id} cannot use page "${pageKey}"`);
   }
   return pageFor(workflow, pageKey);
@@ -102,22 +119,37 @@ export const issueKeyFor = (page, token) => {
   }
 };
 
-const changesIssues = (node) =>
-  node.type === PageType.ASSIGN || node.type === PageType.COMMAND;
-
 const segmentsOf = (path) => (path ? path.split("/").filter(Boolean) : []);
 
-// The configured page a URL below the tab names, with the issue key it
-// carries. Pages that change anything (forms, assign) need ReadWrite even to
-// view. Writes the resolved key and command onto the command for auditing.
+// Compare and its CSV exist only when the page configures them.
+const isConfigured = (page, pageType) => {
+  if (pageType === DedupePage.COMPARE) return Boolean(page.definition.compare);
+  if (pageType === DedupePage.CSV) return Boolean(page.definition.csv);
+  return true;
+};
+
+// The page a URL below the tab names, with the group key it carries. Pages
+// that change anything (forms, assign) need ReadWrite even to view, and
+// assigning needs the page's assign roles. Writes the resolved key onto the
+// command for auditing.
+const mayUse = (page, pageType, user) => {
+  if (pageType === DedupePage.ASSIGN) return page.canAssign(user);
+  return !changesGroups(pageType) || canWork(user);
+};
+
 export const locatePage = async (command, { write = false } = {}) => {
   const page = await loadCleanTheList(command, { write });
-  const found = page.definition.pages.resolve(segmentsOf(command.path));
-  if (!found) throw Boom.notFound(`Page "${command.path}" not found`);
-  const { page: node, token } = found;
-  if (changesIssues(node) && !canWork(command.user)) {
+  const found = resolvePage(segmentsOf(command.path));
+  if (!found || !isConfigured(page, found.page)) {
+    throw Boom.notFound(`Page "${command.path}" not found`);
+  }
+  if (!mayUse(page, found.page, command.user)) {
     throw Boom.forbidden(`User ${command.user.id} cannot change issues`);
   }
-  command.issueKey = token;
-  return { page, node, key: token && issueKeyFor(page, token) };
+  command.issueKey = found.token;
+  return {
+    page,
+    pageType: found.page,
+    key: found.token && issueKeyFor(page, found.token),
+  };
 };

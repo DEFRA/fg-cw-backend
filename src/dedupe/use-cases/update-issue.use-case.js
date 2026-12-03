@@ -2,27 +2,26 @@ import Boom from "@hapi/boom";
 import { addNoteToCaseUseCase } from "../../cases/use-cases/add-note-to-case.use-case.js";
 import { auditActions } from "../../common/audit-constants.js";
 import { createPageResponse } from "../../common/create-page-response.js";
-import { resolveJSONPath } from "../../common/resolve-json.js";
 import { withAudit } from "../../common/with-audit.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import { CustomerContact } from "../models/customer-contact.js";
 import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
-import { IssueCommand } from "../models/issue-journey.js";
-import { PageType } from "../models/page-tree.js";
+import { DedupePage, commandOf, commandPages } from "../models/dedupe-pages.js";
+import { IssueCommand, issueJourney } from "../models/issue-journey.js";
 import { saveIssue } from "../repositories/issue.repository.js";
-import { buildCommandViewModel } from "./build-clean-the-list-view-models.js";
+import { buildCommandViewModel } from "./build-dedupe-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
 import { hrefs } from "./dedupe-presentation.js";
 import { loadIssue } from "./load-issues.js";
-import { renderIssuePage } from "./view-clean-the-list.use-case.js";
+import { renderGroupPage } from "./view-clean-the-list.use-case.js";
 
-const renderForm = async ({ page, node, key }, user, form, error) => {
+const renderForm = async ({ page, pageType, key }, user, form, error) => {
   const { membership, issue } = await loadIssue(page, key);
   return createPageResponse({
     user,
-    data: await buildCommandViewModel({
+    data: buildCommandViewModel({
       page,
-      node,
+      pageType,
       membership,
       issue,
       form,
@@ -31,19 +30,14 @@ const renderForm = async ({ page, node, key }, user, form, error) => {
   });
 };
 
-// The page an issue belongs to: the command page's parent, or the issue
-// page itself when a command posts straight from it.
-const issuePageOf = (page, node) =>
-  node.type === PageType.COMMAND ? page.definition.pages.parentOf(node) : node;
-
-// The confirmation and contact pages. An action the issue no longer offers
-// sends the caseworker back to the issue rather than showing a dead form.
+// The confirmation and contact pages. An action the group no longer offers
+// sends the caseworker back to the group rather than showing a dead form.
 export const viewCommandPage = async (located, user) => {
-  const { page, node, key } = located;
+  const { page, pageType, key } = located;
   const { issue } = await loadIssue(page, key);
-  const offered = issue.actions.some(({ command }) => command === node.command);
-  if (!offered) {
-    return { redirect: hrefs.to(page, issuePageOf(page, node), key) };
+  const command = commandOf(pageType);
+  if (!issue.actions.some((action) => action.command === command)) {
+    return { redirect: hrefs.to(page, DedupePage.GROUP, key) };
   }
   return renderForm(located, user);
 };
@@ -51,52 +45,46 @@ export const viewCommandPage = async (located, user) => {
 // Where each command lands, as in the prototype: completing goes back to
 // the list, everything else (re-open included) to the issue. As in the
 // prototype there is no success message.
-const landing = (page, node, key, command) =>
+const landing = (page, key, command) =>
   command === IssueCommand.COMPLETE
     ? hrefs.page(page)
-    : hrefs.to(page, issuePageOf(page, node), key);
+    : hrefs.to(page, DedupePage.GROUP, key);
 
 const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
 
-// The grant's note template, resolved by the platform against the form.
-// Lines that come out empty (an optional note left blank) are left out.
-const caseNoteText = async (page, contact) => {
-  const lines = await resolveJSONPath({
-    root: {},
-    row: { crmId: contact.crmId, note: contact.note },
-    path: page.definition.caseNote,
-  });
-  return lines.filter((line) => String(line).trim() !== "").join("\n");
-};
+// The case note, as in the prototype. An optional note left blank is left
+// out.
+const caseNoteText = (contact) =>
+  ["Customer contacted", `CRM ID: ${contact.crmId}`, contact.note]
+    .filter((line) => line && line.trim() !== "")
+    .join("\n");
 
 // The existing add-note use case, once per case, inside this transaction:
 // every note and its audit event commit with the issue, or none do.
-const recordContactOnCases = async (
-  page,
-  membership,
-  contact,
-  user,
-  session,
-) => {
-  const text = await caseNoteText(page, contact);
+const recordContactOnCases = async (membership, contact, user, session) => {
+  const text = caseNoteText(contact);
   for (const kase of membership.cases) {
     await addNoteToCaseUseCase({ caseId: kase.id, text, user }, session);
   }
 };
 
-// A command page runs its own command; an issue page runs a command that
+// A command page runs its own command; the group page runs a command that
 // has no page of its own, named in the form.
-const commandFor = (page, node, payload) => {
-  if (node.type === PageType.COMMAND) return node.command;
+const commandFor = (pageType, payload) => {
+  if (pageType !== DedupePage.GROUP) return commandOf(pageType);
   const command = payload.command;
-  if (!command || page.definition.pages.commandPage(command)) {
+  if (
+    !command ||
+    !issueJourney.isCommand(command) ||
+    Object.hasOwn(commandPages, command)
+  ) {
     throw Boom.badRequest(`"${command}" cannot be posted to this page`);
   }
   return command;
 };
 
 const apply = async (command, session) => {
-  const { page, node, key } = command.located;
+  const { page, key } = command.located;
   const { membership, issue } = await loadIssue(page, key, session);
   issue.assertVersion(Number(command.payload.version));
   const by = actor(command.user);
@@ -105,19 +93,13 @@ const apply = async (command, session) => {
   if (name === IssueCommand.CONTACT) {
     const contact = new CustomerContact(command.payload);
     issue.apply(name, by, { crmId: contact.crmId });
-    await recordContactOnCases(
-      page,
-      membership,
-      contact,
-      command.user,
-      session,
-    );
+    await recordContactOnCases(membership, contact, command.user, session);
   } else {
     issue.apply(name, by);
   }
 
   await saveIssue(issue, page, session);
-  return { redirect: landing(page, node, key, name) };
+  return { redirect: landing(page, key, name) };
 };
 
 const audited = withAudit(apply, dedupeAudit(auditActions.UPDATE_DEDUPE_ISSUE));
@@ -125,25 +107,22 @@ const audited = withAudit(apply, dedupeAudit(auditActions.UPDATE_DEDUPE_ISSUE));
 // A form error goes back to the form; anything else (a stale version, a
 // command the status no longer allows) shows the issue as it now is.
 const refusedPage = (located, command, error) => {
-  const { page, node, key } = located;
+  const { page, key } = located;
   if (error instanceof IssueRuleError && error.field) {
     return renderForm(located, command.user, command.payload, {
       message: error.message,
       field: error.field,
     });
   }
-  return renderIssuePage(
-    { page, node: issuePageOf(page, node), key },
-    command.user,
-    { errorList: [{ text: error.message, href: "#main-content" }] },
-  );
+  return renderGroupPage({ page, key }, command.user, {
+    errorList: [{ text: error.message, href: "#main-content" }],
+  });
 };
 
 // A refused or stale change re-renders the page it came from with the
 // reason, so the caseworker sees the current state before trying again.
 export const runIssueCommand = async (located, command) => {
-  const { page, node } = located;
-  command.action = commandFor(page, node, command.payload);
+  command.action = commandFor(located.pageType, command.payload);
   command.located = located;
   try {
     return await withTransaction((session) => audited(command, session));

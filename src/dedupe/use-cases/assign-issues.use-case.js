@@ -5,16 +5,16 @@ import { withTransaction } from "../../common/with-transaction.js";
 import { findAssigneesUseCase } from "../../users/use-cases/find-assignees.use-case.js";
 import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { saveIssue } from "../repositories/issue.repository.js";
-import { buildAssignViewModel } from "./build-clean-the-list-view-models.js";
+import { buildAssignViewModel } from "./build-dedupe-view-models.js";
 import { dedupeAudit } from "./dedupe-audit.js";
 import { hrefs } from "./dedupe-presentation.js";
 import { issueKeyFor } from "./load-clean-the-list.js";
 import { loadIssue } from "./load-issues.js";
 
-// The assign page's requiredRoles decide who can own issues, otherwise
+// The page's `assign.requiredRoles` decide who can own groups, otherwise
 // anyone who can work the case type.
-const eligibleUsers = (page, node) => {
-  const roles = node.config.requiredRoles ?? page.workflow.requiredRoles;
+const eligibleUsers = (page) => {
+  const roles = page.assignRoles;
   return findAssigneesUseCase({
     allAppRoles: roles.allOf,
     anyAppRoles: roles.anyOf,
@@ -33,14 +33,13 @@ const loadSelected = async (page, tokens, session) => {
   return entries;
 };
 
-const render = async ({ page, node }, command, issues, form, error) =>
+const render = async ({ page }, command, issues, form, error) =>
   createPageResponse({
     user: command.user,
     data: buildAssignViewModel({
       page,
-      node,
       entries: await loadSelected(page, issues),
-      users: await eligibleUsers(page, node),
+      users: await eligibleUsers(page),
       form,
       error,
     }),
@@ -50,8 +49,8 @@ export const viewAssignPage = (located, command) =>
   render(located, command, command.query?.issue);
 
 const assign = async (command, session) => {
-  const { page, node } = command.located;
-  const users = await eligibleUsers(page, node);
+  const { page } = command.located;
+  const users = await eligibleUsers(page);
   const by = { by: command.user.id, at: new Date().toISOString() };
   const entries = await loadSelected(page, command.issues, session);
   if (!entries.length) throw new IssueRuleError("Select at least one issue");
@@ -61,7 +60,7 @@ const assign = async (command, session) => {
     }
   }
   return {
-    redirect: hrefs.to(page, page.definition.pages.parentOf(node)),
+    redirect: hrefs.page(page),
   };
 };
 

@@ -50,6 +50,8 @@ describe("Clean the list against MongoDB", () => {
   };
   const headingText = (heading) =>
     heading.text ?? heading.items[0].text.replace(/:$/, "");
+  // A status tag shows its label from the configured labelsMap.
+  const labelOf = (tag) => tag && (tag.labelsMap?.[tag.text] ?? tag.text);
   const actionsIn = (form) =>
     form
       ? walk(form.components).filter((item) => item.component === "button")
@@ -74,7 +76,7 @@ describe("Clean the list against MongoDB", () => {
       ...data,
       heading: headingText(of("heading")[0]),
       table: of("table")[0],
-      status: of("status")[0],
+      status: labelOf(of("status")[0]),
       name: paragraphs.find((item) => !item.items)?.text,
       assignedTo: assigned?.items[1].text.trim(),
       notice: of("inset-text")[0]?.text,
@@ -102,12 +104,15 @@ describe("Clean the list against MongoDB", () => {
       cells: selectable ? cells.slice(1) : cells,
     }));
   };
-  const lineText = (paragraph) =>
-    paragraph.items.map((item) => item.text).join("");
   const textOf = (cell) =>
     cell.component === "container"
       ? cell.items.map((item) => item.text).join(" ")
       : cell.text;
+  // The Items column: one summary list per item, as the epic configures.
+  const itemsOf = (cell) =>
+    (cell.component === "container" ? cell.items : [cell]).map(
+      (list) => `${list.rows[0].label}: ${list.rows[0].text}`,
+    );
   const rowFor = async (sbi) =>
     (await summaryRows()).find((row) => textOf(row.cells[0]).includes(sbi));
   const issuePath = async (sbi) => {
@@ -181,26 +186,41 @@ describe("Clean the list against MongoDB", () => {
       "Who",
       "Status",
     ]);
+    expect(view.components[1].text).toMatch(/^Where SBIs have more than one/);
+    // The epic sorts by SBI, descending.
     expect(rows.map((row) => textOf(row.cells[0]))).toEqual([
-      "SBI 244666513 2 applications, £245,000",
-      "SBI 613048257 2 applications, £320,000",
       "SBI 824231248 2 applications, £122,000",
+      "SBI 613048257 2 applications, £320,000",
+      "SBI 244666513 2 applications, £245,000",
     ]);
+    expect(rows[0].cells[0].items[0]).toEqual({
+      component: "url",
+      text: "SBI 824231248",
+      href: expect.stringMatching(
+        new RegExp(`^/case-types/${CASE_TYPE}/pages/${PAGE_KEY}/issues/`),
+      ),
+    });
+    expect(rows[0].cells[0].items[1].component).toBe("hint");
     expect(rows[0].cells[1]).toEqual({
       component: "text",
       text: "Not assigned",
     });
-    expect(rows[0].cells[2]).toEqual({
+    expect(rows[0].cells[2]).toMatchObject({
       component: "status",
-      text: "Not started",
-      colour: "blue",
+      text: "NOT_STARTED",
+      labelsMap: { NOT_STARTED: "Not started" },
+      classesMap: { NOT_STARTED: "govuk-tag--blue" },
     });
     expect(rows[0].select).toMatchObject({
       component: "checkbox",
       name: "issue",
       form: "assign-issues",
-      label: "Select SBI 244666513",
+      label: "Select SBI 824231248",
     });
+    expect(
+      view.components.find((item) => item.id === "assign-issues").components[0]
+        .text,
+    ).toBe("Reassign issues");
     expect(await db.collection("dedupe_issues").countDocuments()).toBe(0);
   });
 
@@ -210,7 +230,7 @@ describe("Clean the list against MongoDB", () => {
     expect(issue.heading).toBe("SBI 244666513");
     // As in the prototype, the issue page does not name the business.
     expect(issue.name).toBeUndefined();
-    expect(issue.status.text).toBe("Not started");
+    expect(issue.status).toBe("Not started");
     expect(issue.table.head.map(({ text }) => text)).toEqual([
       "Case ID",
       "Location",
@@ -227,16 +247,43 @@ describe("Clean the list against MongoDB", () => {
     ]);
     const [first] = issue.table.rows;
     expect(first[0].href).toMatch(/^\/cases\/[0-9a-f]{24}$/);
+    expect(first[1].text).toBe("E:412427 N:287572");
     expect(first[2].text).toBe("82%");
     expect(first[3].text).toBe("£150,000");
-    // Platform components only: an empty item's conditional line is dropped.
-    expect(first[4].items.map(lineText)).toEqual([
+    expect(itemsOf(first[4])).toEqual([
       "Reservoir: Lined reservoir, 12,000 cubic metres",
       "Water source: River abstraction",
     ]);
-    expect(first[1].items.map(lineText)).toEqual(["E: 412427", "N: 287572"]);
     expect(first[5].text).toBe("2 Nov 2026");
-    expect(issue.table.rows[1][6]).toMatchObject({ component: "status" });
+    expect(first[6]).toEqual({
+      component: "text",
+      text: "Application Received",
+    });
+    // Compare and its CSV, as the prototype links them.
+    const links = issue.components.find(
+      (item) => item.classes === "govuk-body app-group-links",
+    ).items;
+    expect(
+      links.map(({ text, target, download, icon }) => ({
+        text,
+        target,
+        download,
+        icon,
+      })),
+    ).toEqual([
+      {
+        text: "Compare all applications (opens in new tab)",
+        target: "_blank",
+        download: undefined,
+        icon: undefined,
+      },
+      {
+        text: "Download as CSV",
+        target: undefined,
+        download: true,
+        icon: "csv",
+      },
+    ]);
     expect(issue.actions).toEqual([
       {
         component: "button",
@@ -250,12 +297,16 @@ describe("Clean the list against MongoDB", () => {
   it("works an issue through contact to completed and re-opens it", async () => {
     await act("244666513", "start");
     const started = await get(await issuePath("244666513"));
-    expect(started.status.text).toBe("In progress");
+    expect(started.status).toBe("In progress");
     expect(started.actions.map(({ text }) => text)).toEqual([
       "Contact customer",
       "Completed",
     ]);
     expect(started.actions[1].classes).toBe("govuk-button--secondary");
+
+    const form = await get(`${await issuePath("244666513")}/contact`);
+    expect(form.heading).toBe("Contact customer");
+    expect(form.components[0].text).toBe("SBI 244666513: Elmwood Land Co");
 
     const missing = await act("244666513", "contact", { crmId: "" }, 400);
     expect(read(missing.data).title).toBe("Contact customer");
@@ -266,8 +317,8 @@ describe("Clean the list against MongoDB", () => {
       note: "Asked which application to keep",
     });
     expect(contacted.redirect).toMatch(/\/issues\/[\w-]+$/);
-    // The existing add-note use case, on every case, with the configured
-    // template, each audited as an ordinary note.
+    // The existing add-note use case, on every case, each audited as an
+    // ordinary note.
     for (const caseRef of ["WM-300241", "WM-300242"]) {
       const kase = await findByCaseRefAndWorkflowCode(caseRef, CASE_TYPE);
       expect(kase.timeline[0].eventType).toBe("NOTE_ADDED");
@@ -309,7 +360,7 @@ describe("Clean the list against MongoDB", () => {
     ).toBe("2");
 
     const after = await get(await issuePath("244666513"));
-    expect(after.status.text).toBe("Completed");
+    expect(after.status).toBe("Completed");
     expect(after.actions.map(({ text, value }) => [text, value])).toEqual([
       ["Re-open checks", "reopen"],
     ]);
@@ -317,7 +368,7 @@ describe("Clean the list against MongoDB", () => {
     // Re-open checks: straight back to In progress, no confirmation.
     const reopened = await act("244666513", "reopen");
     expect(reopened.redirect).toMatch(/\/issues\/[\w-]+$/);
-    expect((await get(await issuePath("244666513"))).status.text).toBe(
+    expect((await get(await issuePath("244666513"))).status).toBe(
       "In progress",
     );
     const stored = await db.collection("dedupe_issues").findOne();
@@ -336,7 +387,7 @@ describe("Clean the list against MongoDB", () => {
     const stale = await call("POST", `${path}/complete`, { version: 0 }, 409);
 
     expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
-    expect(read(stale.data).status.text).toBe("In progress");
+    expect(read(stale.data).status).toBe("In progress");
   });
 
   it("refuses an action the issue does not offer", async () => {
@@ -362,7 +413,7 @@ describe("Clean the list against MongoDB", () => {
       value: 30000,
       score: 60,
       statusCode: "APPLICATION_RECEIVED",
-      items: {},
+      items: [],
       createdAt: "2026-11-20T10:00:00.000Z",
     });
 
@@ -370,7 +421,7 @@ describe("Clean the list against MongoDB", () => {
 
     // As in the prototype, nothing re-opens it: a caseworker re-opens it by
     // hand. The new application shows in its table.
-    expect(issue.status.text).toBe("Completed");
+    expect(issue.status).toBe("Completed");
     expect(issue.assignedTo).toBe("Alex Morgan");
     expect(issue.notice).toBeUndefined();
     expect(issue.actions.map(({ text }) => text)).toEqual(["Re-open checks"]);
@@ -380,7 +431,7 @@ describe("Clean the list against MongoDB", () => {
 
     await act("613048257", "reopen");
     const reopened = await get(await issuePath("613048257"));
-    expect(reopened.status.text).toBe("In progress");
+    expect(reopened.status).toBe("In progress");
     expect(reopened.assignedTo).toBe("Alex Morgan");
   });
 
@@ -392,7 +443,7 @@ describe("Clean the list against MongoDB", () => {
       value: 30000,
       score: 60,
       statusCode: "APPLICATION_RECEIVED",
-      items: {},
+      items: [],
       createdAt: "2026-11-21T10:00:00.000Z",
     });
     await act("613048257", "start");
@@ -406,7 +457,7 @@ describe("Clean the list against MongoDB", () => {
 
     const issue = await get(await issuePath("613048257"));
 
-    expect(issue.status.text).toBe("Completed");
+    expect(issue.status).toBe("Completed");
     expect(issue.table.rows).toHaveLength(2);
   });
 
@@ -433,7 +484,7 @@ describe("Clean the list against MongoDB", () => {
     );
     expect(form.title).toBe("Assign issues");
     expect(form.rows.map(({ issue }) => issue)).toEqual([
-      "SBI 244666513: Elmwood Land Co",
+      "SBI 824231248: Brook Farm Partners",
       "SBI 613048257: Hill Top Estates",
     ]);
     expect(form.rows[0].remove.href).toBe(
@@ -466,28 +517,14 @@ describe("Clean the list against MongoDB", () => {
   });
 
   it("only offers users holding the page's assign roles", async () => {
-    const [alex, sam] = seed.colleagues;
-    await db
-      .collection("users")
-      .updateOne(
-        { email: alex.email },
-        { $set: { "appRoles.ROLE_WATER_MANAGEMENT_LEAD": {} } },
-      );
-    await db.collection("workflows").updateOne(
-      { code: CASE_TYPE },
-      {
-        $set: {
-          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.pages.assign.requiredRoles`]:
-            { allOf: [], anyOf: ["ROLE_WATER_MANAGEMENT_LEAD"] },
-        },
-      },
-    );
+    const [, sam] = seed.colleagues;
     const token = (await summaryRows())[0].select.value;
 
     const form = await get(`${page}/assign?issue=${token}`);
     expect(form.assignee.items.map(({ text }) => text)).toEqual([
       "Select a caseworker",
       "Alex Morgan",
+      "Test ReaderWriter",
     ]);
     expect(form.assignee.placeholder).toBe("Start typing a caseworker name");
     const refused = await call(
@@ -499,6 +536,27 @@ describe("Clean the list against MongoDB", () => {
     expect(read(refused.data).assignee.errorMessage.text).toBe(
       "Select a caseworker from the list",
     );
+  });
+
+  it("only lets users holding the page's assign roles assign", async () => {
+    const [, sam] = seed.colleagues;
+    const token = (await summaryRows())[0].select.value;
+    actor = sam;
+
+    const view = await summary();
+    expect(view.table.head[0].text).toBe("Issue");
+    expect(view.components.some((item) => item.id === "assign-issues")).toBe(
+      false,
+    );
+    await call("GET", `${page}/assign?issue=${token}`, null, 403);
+    await call(
+      "POST",
+      `${page}/assign`,
+      { issue: [token], assignee: sam.id },
+      403,
+    );
+    // Sam can still work a group.
+    await act("824231248", "start");
   });
 
   it("lets a read-only user see issues but not change them", async () => {
@@ -517,59 +575,53 @@ describe("Clean the list against MongoDB", () => {
     await call("POST", path, { version: 0, command: "start" }, 403);
   });
 
-  it("hides the tab from users without the page's roles", async () => {
+  it("shows the badge only when the page asks for it", async () => {
     await db.collection("workflows").updateOne(
       { code: CASE_TYPE },
       {
         $set: {
-          [`pages.case-list.tabs.${PAGE_KEY}.requiredRoles`]: {
-            allOf: ["ROLE_CLEAN_THE_LIST"],
-            anyOf: [],
-          },
+          [`pages.${PAGE_KEY}.page-type.configuration.content.showBadge`]: false,
         },
       },
     );
 
     const navigation = await get(`/types/${CASE_TYPE}/navigation`);
 
-    expect(navigation.items.map(({ id }) => id)).toEqual(["cases"]);
-    await call("GET", page, null, 403);
+    expect(navigation.items[1].badge).toBeUndefined();
   });
 
   it("answers 404 for an unknown issue or page", async () => {
     await call("GET", `${page}/issues/bm90LWEta2V5`, null, 404);
     await call("GET", `/types/${CASE_TYPE}/pages/other`, null, 404);
-    // Only paths the configured page tree defines exist.
+    // Only the dedupe page type's own pages exist.
     const path = await issuePath("244666513");
-    await call("GET", `${path}/compare`, null, 404);
+    await call("GET", `${path}/history`, null, 404);
     await call("GET", `${page}/issues`, null, 404);
     await call("GET", `${page}/assign/extra`, null, 404);
     await call("POST", page, { version: 0 }, 405);
   });
 
   it("locks groupBy once an issue has stored progress", async () => {
-    const versionWith = (change) => {
+    const versionWith = (groupBy, label = "SBI") => {
+      const name = groupBy.split(".").at(-1);
       const definition = JSON.parse(
         JSON.stringify(seed.definition).replaceAll(
           "@.key.sbi",
-          change.renamesTo ? `@.key.${change.renamesTo}` : "@.key.sbi",
+          `@.key.${name}`,
         ),
       );
-      change(
-        definition.pages["case-list"].tabs[PAGE_KEY]["page-type"].configuration
-          .groupBy[0],
-      );
+      definition.pages[PAGE_KEY]["page-type"].configuration.groupBy[0] = {
+        label,
+        value: groupBy,
+      };
       return Workflow.fromDefinition(definition, "1.1.0");
     };
-    const regroup = versionWith(
-      (key) => (key.value = "@.payload.identifiers.crn"),
+    const regroup = versionWith("$case.payload.business.sbi");
+    const rename = versionWith("$case.payload.identifiers.crn");
+    const relabel = versionWith(
+      "$case.payload.identifiers.sbi",
+      "Single business ID",
     );
-    const rename = versionWith(
-      Object.assign((key) => (key.name = "businessSbi"), {
-        renamesTo: "businessSbi",
-      }),
-    );
-    const relabel = versionWith((key) => (key.label = "Single business ID"));
 
     // Nothing stored yet: the grouping is still free to change.
     await expect(assertGroupingUnchanged(regroup)).resolves.toBeUndefined();
@@ -577,7 +629,7 @@ describe("Clean the list against MongoDB", () => {
     await act("824231248", "start");
 
     await expect(assertGroupingUnchanged(regroup)).rejects.toThrow(
-      'case list page "clean-the-list": groupBy cannot change once issues have stored progress (stored sbi = payload.identifiers.sbi, new sbi = payload.identifiers.crn)',
+      'page "clean-the-list": groupBy cannot change once issues have stored progress (stored sbi = payload.identifiers.sbi, new sbi = payload.business.sbi)',
     );
     await expect(assertGroupingUnchanged(rename)).rejects.toThrow(
       "groupBy cannot change",
@@ -588,11 +640,12 @@ describe("Clean the list against MongoDB", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("indexes each page's grouping when a version is published", async () => {
-    const definition = structuredClone(seed.definition);
-    definition.pages["case-list"].tabs[PAGE_KEY][
-      "page-type"
-    ].configuration.groupBy[0].value = "@.payload.identifiers.crn";
+  it("indexes the page's grouping when a version is published", async () => {
+    const definition = JSON.parse(
+      JSON.stringify(seed.definition).replaceAll("@.key.sbi", "@.key.crn"),
+    );
+    definition.pages[PAGE_KEY]["page-type"].configuration.groupBy[0].value =
+      "$case.payload.identifiers.crn";
     const regrouped = Workflow.fromDefinition(definition, "1.1.0");
     const indexed = async () =>
       (await db.collection("cases").indexes()).map(({ key }) =>
@@ -607,7 +660,7 @@ describe("Clean the list against MongoDB", () => {
         "workflowCode,currentPhase,currentStage,payload.identifiers.crn",
       ]),
     );
-    // One issue's lookup reads that index, not the whole collection.
+    // One group's lookup reads that index, not the whole collection.
     const plan = await db
       .collection("cases")
       .find({
@@ -623,55 +676,117 @@ describe("Clean the list against MongoDB", () => {
     );
   });
 
-  it("pages the list by the configured page size", async () => {
+  it("compares a group's applications side by side", async () => {
+    const compare = (
+      await call("GET", `${await issuePath("244666513")}/compare`)
+    ).data;
+
+    expect(compare.title).toBe("Compare the applications for this SBI");
+    expect(compare.fullWidth).toBe(true);
+    expect(compare.navigation).toBeUndefined();
+    expect(compare.components.slice(0, 3).map((item) => item.text)).toEqual([
+      "SBI 244666513",
+      "Compare the applications for this SBI",
+      "Elmwood Land Co: 2 applications. Scroll sideways to see them all.",
+    ]);
+    const table = compare.components[3];
+    expect(table).toMatchObject({
+      component: "comparison-table",
+      caption: "Applications for SBI 244666513, one column for each case ID",
+      emptyValue: "Not asked",
+      columns: [{ text: "Case WM-300241" }, { text: "Case WM-300242" }],
+    });
+    expect(
+      table.sections.map(({ title, rows }) => [
+        title,
+        rows.map(({ label, values }) => [label, ...values]),
+      ]),
+    ).toEqual([
+      [
+        "Confirm your details",
+        [
+          ["Business name", "Elmwood Land Co", "Elmwood Land Co"],
+          ["Single business identifier (SBI)", "244666513", "244666513"],
+        ],
+      ],
+      [
+        "Project location",
+        [
+          ["Easting", "412427", "412419"],
+          ["Northing", "287572", "287580"],
+        ],
+      ],
+      [
+        "Water source",
+        [
+          [
+            "Where the water will come from",
+            ["River abstraction"],
+            ["River abstraction"],
+          ],
+        ],
+      ],
+      [
+        "Items and estimated cost",
+        [
+          ["Total estimated cost", "£375,000", "£237,500"],
+          [
+            "Grant available (up to 40%, maximum £300,000)",
+            "£150,000",
+            "£95,000",
+          ],
+        ],
+      ],
+    ]);
+  });
+
+  it("downloads a group's comparison as CSV", async () => {
+    await db
+      .collection("cases")
+      .updateOne(
+        { caseRef: "WM-300242" },
+        { $unset: { "payload.answers.waterSources": "" } },
+      );
+
+    const { download } = await call(
+      "GET",
+      `${await issuePath("244666513")}/compare.csv`,
+    );
+
+    expect(download.filename).toBe("compare-sbi-244666513.csv");
+    expect(download.contentType).toBe("text/csv; charset=utf-8");
+    expect(download.content.split("\r\n").slice(0, 7)).toEqual([
+      '\ufeff"Section","Question","Case WM-300241","Case WM-300242"',
+      '"Confirm your details","Business name","Elmwood Land Co","Elmwood Land Co"',
+      '"Confirm your details","Single business identifier (SBI)","244666513","244666513"',
+      '"Project location","Easting","412427","412419"',
+      '"Project location","Northing","287572","287580"',
+      '"Water source","Where the water will come from","River abstraction","Not asked"',
+      '"Items and estimated cost","Total estimated cost","£375,000","£237,500"',
+    ]);
+  });
+
+  it("has no Compare or CSV when the page does not configure them", async () => {
     await db.collection("workflows").updateOne(
       { code: CASE_TYPE },
       {
-        $set: {
-          [`pages.case-list.tabs.${PAGE_KEY}.page-type.configuration.pages.summary.pageSize`]: 2,
+        $unset: {
+          [`pages.${PAGE_KEY}.page-type.configuration.compare`]: "",
+          [`pages.${PAGE_KEY}.page-type.configuration.csv`]: "",
         },
       },
     );
-    const sbisOn = async (url) => {
-      const view = await get(url);
-      return {
-        sbis: view.table.rows.map((cells) => textOf(cells[1]).split(" ")[1]),
-        showing: view.components.find((item) =>
-          /^Showing/.test(item.text ?? ""),
-        ).text,
-        pager: view.components.find((item) => item.component === "pagination"),
-      };
-    };
+    const path = await issuePath("244666513");
 
-    const first = await sbisOn(page);
-    const second = await sbisOn(`${page}?page=2`);
+    const issue = await get(path);
 
-    expect(first.sbis).toEqual(["244666513", "613048257"]);
-    expect(first.showing).toBe("Showing 1 to 2 of 3 issues");
-    expect(first.pager).toEqual({
-      component: "pagination",
-      next: { href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}?page=2` },
-      items: [
-        {
-          number: 1,
-          href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
-          current: true,
-        },
-        {
-          number: 2,
-          href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}?page=2`,
-          current: false,
-        },
-      ],
-    });
-    expect(second.sbis).toEqual(["824231248"]);
-    expect(second.showing).toBe("Showing 3 to 3 of 3 issues");
-    // Progress and the badge still count every issue.
-    expect((await get(`${page}?page=2`)).progress).toBe(
-      "0 of 3 issues completed.",
-    );
-    // Past the end shows the last page.
-    expect((await sbisOn(`${page}?page=9`)).sbis).toEqual(["824231248"]);
+    expect(
+      issue.components.some(
+        (item) => item.classes === "govuk-body app-group-links",
+      ),
+    ).toBe(false);
+    await call("GET", `${path}/compare`, null, 404);
+    await call("GET", `${path}/compare.csv`, null, 404);
   });
 
   it("only groups cases in the configured stage", async () => {

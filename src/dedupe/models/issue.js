@@ -1,19 +1,20 @@
 import { IssueConflictError, IssueRuleError } from "./dedupe-errors.js";
+import { issueJourney } from "./issue-journey.js";
 
 // One issue on Clean the list: the caseworker's progress through checking
 // the live applications that share a key. The applications themselves belong
 // to their cases; the issue holds only its own state, owner and history.
 //
-// Which commands each status accepts and where they lead are the grant's
-// journey (`IssueJourney`); the issue applies them and keeps the rules that
-// are not configurable: version checks and who can be assigned. As in the
+// Which commands each status accepts and where they lead are the journey
+// (`issueJourney`, code); the issue applies them and keeps the version
+// checks and who can be assigned. As in the
 // prototype, an issue changes status only when a caseworker acts: a new
 // application does not change it, and a completed issue is re-opened by
 // hand.
 export class Issue {
   constructor({
     key,
-    journey,
+    journey = issueJourney,
     status = journey.initialStatus,
     assignee = null,
     history = [],
@@ -27,15 +28,15 @@ export class Issue {
     this.version = version;
   }
 
-  static notStarted(key, journey) {
-    return new Issue({ key, journey });
+  static notStarted(key) {
+    return new Issue({ key });
   }
 
   get isCompleted() {
     return this.journey.isCompleted(this.status);
   }
 
-  // The configured actions for the issue's current status.
+  // The actions the issue's current status offers.
   get actions() {
     return this.journey.actionsIn(this.status);
   }
@@ -46,7 +47,7 @@ export class Issue {
     }
   }
 
-  // Moves the issue as the journey configures the command. The assignee is
+  // Moves the issue as the journey says the command does. The assignee is
   // kept, including when a completed issue is re-opened.
   apply(command, { by, at }, data) {
     if (!this.journey.allows(command, this.status)) {

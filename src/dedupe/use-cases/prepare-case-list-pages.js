@@ -6,14 +6,14 @@ import { findIssueGroupedOtherwise } from "../repositories/issue.repository.js";
 const describe = (grouping) =>
   grouping.map(({ name, path }) => `${name} = ${path}`).join(", ");
 
-// Decision 6: an issue's identity and URL are its grouping key, so changing
-// a page's groupBy would orphan every stored issue and break every link.
-// Once any issue on the page has stored progress, a config version that
-// groups differently is refused; a new grouping needs a new page key.
+// A group's identity and URL are its grouping key, so changing a page's
+// groupBy would orphan every stored group and break every link. Once any
+// group on the page has stored progress, a config version that groups
+// differently is refused; a new grouping needs a new page id.
 const definitionsOf = (workflow) =>
-  Object.entries(workflow.caseListPages).map(([pageKey, tab]) => [
+  Object.entries(workflow.dedupePages).map(([pageKey, page]) => [
     pageKey,
-    CleanTheListDefinition.compile(tab["page-type"].configuration),
+    CleanTheListDefinition.compilePage(page),
   ]);
 
 export const assertGroupingUnchanged = async (workflow) => {
@@ -25,14 +25,14 @@ export const assertGroupingUnchanged = async (workflow) => {
     );
     if (stored) {
       throw Boom.badRequest(
-        `Invalid Workflow "${workflow.code}": case list page "${pageKey}": groupBy cannot change once issues have stored progress (stored ${describe(stored.grouping)}, new ${describe(grouping)}); use a new page key for a new grouping`,
+        `Invalid Workflow "${workflow.code}": page "${pageKey}": groupBy cannot change once issues have stored progress (stored ${describe(stored.grouping)}, new ${describe(grouping)}); use a new page id for a new grouping`,
       );
     }
   }
 };
 
-// Each page groups the cases in its scope by its configured keys, and looks
-// one issue up by them. The index follows the configuration, so a grant
+// The page groups the cases in its scope by its configured keys, and looks
+// one group up by them. The index follows the configuration, so a grant
 // that groups by something other than SBI gets an index for it when the
 // version is published. Creating an index that exists does nothing.
 export const ensureGroupingIndexes = async (workflow) => {
@@ -41,8 +41,8 @@ export const ensureGroupingIndexes = async (workflow) => {
   }
 };
 
-// What publishing a config version does for its Clean the list pages:
-// refuse a changed grouping, then index the one it keeps.
+// What publishing a config version does for its dedupe page: refuse a
+// changed grouping, then index the one it keeps.
 export const prepareCaseListPages = async (workflow) => {
   await assertGroupingUnchanged(workflow);
   await ensureGroupingIndexes(workflow);

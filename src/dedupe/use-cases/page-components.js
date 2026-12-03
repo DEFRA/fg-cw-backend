@@ -27,15 +27,27 @@ export const paragraph = (value, classes) => ({
   ...(classes && { classes }),
 });
 
-export const link = (value, href, { visuallyHiddenText, classes } = {}) => ({
+// `target`, `download` and `icon` (such as "csv") are for links that open
+// or save a file rather than a page.
+export const link = (
+  value,
+  href,
+  { visuallyHiddenText, classes, target, download, icon } = {},
+) => ({
   component: "url",
   text: value,
   href,
   classes: classes ?? "govuk-link",
   ...(visuallyHiddenText && { visuallyHiddenText }),
+  ...(target && { target }),
+  ...(download && { download: true }),
+  ...(icon && { icon }),
 });
 
-export const insetText = (value) => ({ component: "inset-text", text: value });
+export const orderedList = (items) => ({
+  component: "ordered-list",
+  items: items.map((item) => text(item)),
+});
 
 export const buttonGroup = (items) => ({
   component: "container",

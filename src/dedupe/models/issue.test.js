@@ -1,28 +1,16 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CustomerContact } from "./customer-contact.js";
 import { IssueConflictError, IssueRuleError } from "./dedupe-errors.js";
 import { Issue } from "./issue.js";
-import { IssueJourney } from "./issue-journey.js";
 import { IssueKey } from "./issue-key.js";
 
-const journey = IssueJourney.compile(
-  JSON.parse(
-    readFileSync(
-      new URL(
-        "../../../test/fixtures/clean-the-list-page.json",
-        import.meta.url,
-      ),
-    ),
-  )["page-type"].configuration.journey,
-);
 const key = new IssueKey("water-management", { sbi: "244666513" });
 const actor = { by: "user-1", at: "2026-12-02T10:00:00.000Z" };
 const commands = (issue) => issue.actions.map(({ command }) => command);
 
 describe("Issue", () => {
   it("starts in the journey's initial status, offering its actions", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
 
     expect(issue.status).toBe("NOT_STARTED");
     expect(issue.actions).toEqual([
@@ -31,7 +19,7 @@ describe("Issue", () => {
   });
 
   it("follows start, contact and complete as configured", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
 
     issue.apply("start", actor);
     expect(commands(issue)).toEqual(["contact", "complete"]);
@@ -53,7 +41,7 @@ describe("Issue", () => {
   });
 
   it("refuses a command the status does not allow", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
 
     expect(() => issue.apply("complete", actor)).toThrow(
       "An issue that is not started cannot be changed that way",
@@ -63,7 +51,7 @@ describe("Issue", () => {
   });
 
   it("can be completed without contacting the customer", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
     issue.apply("start", actor);
     issue.apply("complete", actor);
 
@@ -71,7 +59,7 @@ describe("Issue", () => {
   });
 
   it("re-opens a completed issue to In progress, keeping its assignee", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
     issue.assignTo("u1", [{ id: "u1", name: "Alex Morgan" }], actor);
     issue.apply("start", actor);
     issue.apply("complete", actor);
@@ -85,7 +73,7 @@ describe("Issue", () => {
   });
 
   it("assigns only an eligible user", () => {
-    const issue = Issue.notStarted(key, journey);
+    const issue = Issue.notStarted(key);
     const users = [{ id: "u1", name: "Alex Morgan" }];
 
     expect(issue.assignTo("u1", users, actor)).toBe(true);
@@ -100,7 +88,7 @@ describe("Issue", () => {
   });
 
   it("rejects a change made against an older version", () => {
-    const issue = new Issue({ key, journey, version: 3 });
+    const issue = new Issue({ key, version: 3 });
 
     expect(() => issue.assertVersion(2)).toThrow(IssueConflictError);
     expect(() => issue.assertVersion(3)).not.toThrow();

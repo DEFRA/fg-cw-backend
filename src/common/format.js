@@ -26,14 +26,6 @@ export const formatFunctions = {
     return `£${pounds.toFixed(2)}`;
   },
 
-  // Whole pounds, as grant values are shown in lists: 150000 -> "£150,000".
-  pounds: (value) =>
-    isBlank(value)
-      ? ""
-      : `£${Number(value).toLocaleString("en-GB", { maximumFractionDigits: 0 })}`,
-
-  percentage: (value) => (isBlank(value) ? "" : `${value}%`),
-
   // Whole units with thousands separators, pounds unless another ISO
   // currency code is given: 68900 -> "£68,900", money(EUR) -> "€68,900".
   money: (value, currency = "GBP") =>

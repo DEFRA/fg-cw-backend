@@ -4,29 +4,33 @@ import { isOpen, loadIssues } from "./load-issues.js";
 
 export const CASES_TAB = "cases";
 
-// The tabs above a case type's case list: the list itself, then each page
-// the user may open, with a count of what still needs doing.
+// The tabs above a case type's case list: the list itself, then its dedupe
+// page when the user may open it, with the configured badge counting the
+// groups not yet completed.
 export const buildNavigation = async ({
   caseType,
   user,
   workflow,
   current,
 }) => {
-  const pages = Object.entries(workflow.caseListPages).filter(([, tab]) =>
-    canOpenPage(user, workflow, tab),
-  );
+  const pageKeys = canOpenPage(user, workflow)
+    ? Object.keys(workflow.dedupePages)
+    : [];
   const tabs = await Promise.all(
-    pages.map(async ([pageKey, tab]) => {
+    pageKeys.map(async (pageKey) => {
       const page = pageFor(workflow, pageKey);
-      const open = (await loadIssues(page)).filter(isOpen).length;
+      const { content } = page.definition;
+      const open = content.showBadge
+        ? (await loadIssues(page)).filter(isOpen).length
+        : 0;
       return {
         id: pageKey,
-        text: tab.title,
+        text: page.title,
         href: hrefs.page(page),
         ...(open && {
           badge: {
             text: String(open),
-            label: `Issues not ${page.definition.journey.status(page.definition.journey.completedStatus).text.toLowerCase()}:`,
+            label: `${content.badgeLabel ?? "Issues not completed"}:`,
           },
         }),
       };

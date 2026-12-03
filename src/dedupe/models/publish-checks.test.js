@@ -7,29 +7,62 @@ const read = (path) =>
     readFileSync(new URL(`../../../test/fixtures/${path}`, import.meta.url)),
   );
 
-// A config version is built into a Workflow before it is used; a Clean the
-// list page that fails its checks fails the whole version.
+// A config version is built into a Workflow before it is used; a dedupe
+// page that fails its checks fails the whole version.
 const publish = (change = () => {}) => {
   const definition = read("frps-workflow-definition.json");
-  const tab = read("clean-the-list-page.json");
-  change(tab["page-type"].configuration);
   definition.code = "water-management";
-  definition.pages["case-list"] = { tabs: { "clean-the-list": tab } };
+  definition.pages["clean-the-list"] = read("clean-the-list-page.json");
+  change(definition.pages);
   return Workflow.fromDefinition(definition, "1.0.0");
 };
 
-describe("Publishing a Clean the list page", () => {
-  it("accepts the agreed configuration", () => {
-    expect(() => publish()).not.toThrow();
+describe("Publishing a dedupe page", () => {
+  it("accepts the agreed configuration at pages.clean-the-list", () => {
+    const workflow = publish();
+
+    expect(Object.keys(workflow.dedupePages)).toEqual(["clean-the-list"]);
   });
 
-  it("refuses a version whose journey could strand an issue", () => {
+  it("refuses a second dedupe page", () => {
     expect(() =>
-      publish((c) => {
-        c.journey.actions.CONTACTED_CUSTOMER = [];
+      publish((pages) => {
+        pages.duplicates = structuredClone(pages["clean-the-list"]);
       }),
     ).toThrow(
-      /Invalid Workflow "water-management": case list page "clean-the-list": .*CONTACTED_CUSTOMER has no action leading out of it/,
+      'Invalid Workflow "water-management": it has 2 dedupe pages (clean-the-list, duplicates), only one is allowed',
     );
+  });
+
+  it("refuses a scope the workflow does not have, naming the page", () => {
+    expect(() =>
+      publish((pages) => {
+        pages["clean-the-list"][
+          "page-type"
+        ].configuration.scope.excludeStatuses.push("NOT_A_STATUS");
+      }),
+    ).toThrow(
+      /Invalid Workflow "water-management": page "clean-the-list": .*NOT_A_STATUS not in the stage/,
+    );
+  });
+
+  it("refuses a page whose configuration breaks a cross-check", () => {
+    expect(() =>
+      publish((pages) => {
+        delete pages["clean-the-list"]["page-type"].configuration.group.data
+          .score;
+      }),
+    ).toThrow(
+      /page "clean-the-list": .*group.columns.score: has no matching group.data.score/,
+    );
+  });
+
+  it("refuses a page id that is not URL-safe", () => {
+    expect(() =>
+      publish((pages) => {
+        pages["Clean The List"] = pages["clean-the-list"];
+        delete pages["clean-the-list"];
+      }),
+    ).toThrow('"Clean The List" is not a URL-safe page id');
   });
 });

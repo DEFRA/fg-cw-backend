@@ -37,13 +37,16 @@ const payloadExpression = (definition) => {
   return Object.keys(tree).length ? tree : { $literal: {} };
 };
 
-const memberProjection = (definition) => ({
+// Compare reads any answer, so it takes the whole payload.
+const memberProjection = (definition, { fullPayload = false } = {}) => ({
   _id: 0,
   id: { $toString: "$_id" },
   caseRef: 1,
   createdAt: 1,
   statusCode: "$currentStatus",
-  ...Object.fromEntries(payloadPaths(definition).map((path) => [path, 1])),
+  ...(fullPayload
+    ? { payload: 1 }
+    : Object.fromEntries(payloadPaths(definition).map((path) => [path, 1]))),
 });
 
 const memberFields = (definition) => ({
@@ -98,7 +101,7 @@ export const findMemberships = async (caseType, definition) => {
   );
 };
 
-export const findMembership = async (key, definition, session) => {
+export const findMembership = async (key, definition, session, options) => {
   const members = await db
     .collection("cases")
     .find(
@@ -111,7 +114,11 @@ export const findMembership = async (key, definition, session) => {
           ]),
         ),
       },
-      { projection: memberProjection(definition), sort: byCreated, session },
+      {
+        projection: memberProjection(definition, options),
+        sort: byCreated,
+        session,
+      },
     )
     .toArray();
 

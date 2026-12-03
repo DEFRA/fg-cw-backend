@@ -10,6 +10,7 @@ import { ensureGroupingIndexes } from "../../src/dedupe/use-cases/prepare-case-l
 import { save as saveWorkflow } from "../../src/cases/repositories/workflow.repository.js";
 import { createCaseStage } from "../../src/cases/use-cases/ensure-case-position.use-case.js";
 import { db } from "../../src/common/mongo-client.js";
+import { AppRole } from "../../src/users/models/app-role.js";
 import { IdpRoles } from "../../src/users/models/idp-roles.js";
 import { User } from "../../src/users/models/user.js";
 import { save as saveUser } from "../../src/users/repositories/user.repository.js";
@@ -19,7 +20,7 @@ import { FetchStatus, seedConfigVersion } from "./config-versions.js";
 export const CASE_TYPE = "water-management";
 export const PAGE_KEY = "clean-the-list";
 
-export const cleanTheListTab = JSON.parse(
+export const cleanTheListPage = JSON.parse(
   await readFile(
     new URL("../fixtures/clean-the-list-page.json", import.meta.url),
   ),
@@ -32,8 +33,22 @@ const position = (statusCode = "APPLICATION_RECEIVED") =>
     statusCode,
   });
 
+// The page's `assign.requiredRoles`: who can assign groups and be assigned.
+export const LEAD_ROLE = "ROLE_WATER_MANAGEMENT_LEAD";
+
+export const leadRoles = () => ({
+  [LEAD_ROLE]: new AppRole({
+    name: LEAD_ROLE,
+    startDate: "2025-01-01",
+    endDate: "2100-01-01",
+  }),
+});
+
+const item = (label, value) => ({ label, value });
+
 // Synthetic applications: three SBIs with more than one application, one of
-// them with a rejected duplicate, plus applications that are not issues.
+// them with a rejected duplicate, plus applications that are not groups.
+// Payload paths follow the epic's (illustrative) Water Management paths.
 const applications = [
   [
     "WM-300241",
@@ -42,10 +57,10 @@ const applications = [
     150000,
     82,
     "APPLICATION_RECEIVED",
-    {
-      reservoir: "Lined reservoir, 12,000 cubic metres",
-      waterSource: "River abstraction",
-    },
+    [
+      item("Reservoir", "Lined reservoir, 12,000 cubic metres"),
+      item("Water source", "River abstraction"),
+    ],
   ],
   [
     "WM-300242",
@@ -54,7 +69,10 @@ const applications = [
     95000,
     74,
     "APPLICATION_RECEIVED",
-    { pipework: "1,200 metres", waterSource: "River abstraction" },
+    [
+      item("Pipework", "1,200 metres"),
+      item("Water source", "River abstraction"),
+    ],
   ],
   [
     "WM-300243",
@@ -63,7 +81,7 @@ const applications = [
     150000,
     82,
     "APPLICATION_REJECTED",
-    { reservoir: "Lined reservoir, 12,000 cubic metres" },
+    [item("Reservoir", "Lined reservoir, 12,000 cubic metres")],
   ],
   [
     "WM-300244",
@@ -72,7 +90,7 @@ const applications = [
     60000,
     68,
     "APPLICATION_RECEIVED",
-    { storageTank: "250 cubic metres" },
+    [item("Storage tank", "250 cubic metres")],
   ],
   [
     "WM-300245",
@@ -81,7 +99,7 @@ const applications = [
     62000,
     69,
     "IN_REVIEW",
-    { storageTank: "260 cubic metres" },
+    [item("Storage tank", "260 cubic metres")],
   ],
   [
     "WM-300246",
@@ -90,10 +108,10 @@ const applications = [
     180000,
     77,
     "APPLICATION_RECEIVED",
-    {
-      reservoir: "Unlined reservoir, 8,000 cubic metres",
-      pipework: "400 metres",
-    },
+    [
+      item("Reservoir", "Unlined reservoir, 8,000 cubic metres"),
+      item("Pipework", "400 metres"),
+    ],
   ],
   [
     "WM-300247",
@@ -102,7 +120,7 @@ const applications = [
     140000,
     71,
     "APPLICATION_RECEIVED",
-    { reservoir: "Unlined reservoir, 6,000 cubic metres" },
+    [item("Reservoir", "Unlined reservoir, 6,000 cubic metres")],
   ],
   [
     "WM-300248",
@@ -111,7 +129,7 @@ const applications = [
     40000,
     65,
     "APPLICATION_RECEIVED",
-    { storageTank: "120 cubic metres" },
+    [item("Storage tank", "120 cubic metres")],
   ],
   [
     "WM-300249",
@@ -120,7 +138,7 @@ const applications = [
     75000,
     70,
     "APPLICATION_RECEIVED",
-    { pipework: "800 metres" },
+    [item("Pipework", "800 metres")],
   ],
 ];
 
@@ -132,9 +150,7 @@ export const seedCleanTheList = async () => {
   );
   definition.code = CASE_TYPE;
   definition.requiredRoles = { allOf: [], anyOf: [] };
-  definition.pages["case-list"] = {
-    tabs: { [PAGE_KEY]: structuredClone(cleanTheListTab) },
-  };
+  definition.pages[PAGE_KEY] = structuredClone(cleanTheListPage);
   const workflow = Workflow.fromDefinition(definition, "1.0.0");
   await saveWorkflow(workflow);
   // As publishing the version would.
@@ -147,17 +163,18 @@ export const seedCleanTheList = async () => {
     idpId: "df20f4bd-d009-4bf4-b499-46e93e0f005a",
     name: "Test ReaderWriter",
     email: "readerwriter@t.gov.uk",
-    appRoles: {},
+    appRoles: leadRoles(),
     idpRoles: [IdpRoles.ReadWrite],
   });
   await saveUser(user);
   const colleagues = [];
+  // Alex can be assigned groups; Sam does not hold the page's assign role.
   for (const [index, name] of ["Alex Morgan", "Sam Patel"].entries()) {
     const colleague = User.createMock({
       idpId: `0f9c7d2e-5b1a-4c3e-9d8f-00000000000${index}`,
       name,
       email: `${name.toLowerCase().replace(" ", ".")}@example.com`,
-      appRoles: {},
+      appRoles: index === 0 ? leadRoles() : {},
       idpRoles: [IdpRoles.ReadWrite],
     });
     await saveUser(colleague);
@@ -176,15 +193,18 @@ export const seedCleanTheList = async () => {
   }) => {
     const at = position(statusCode);
     const payload = {
+      submittedAt: createdAt,
       identifiers: { sbi },
       answers: {
         applicant: { business: { name: business } },
-        totalGrantValue: value,
+        grantAmount: value,
+        totalEstimatedCost: Math.round(value / 0.4),
         score,
-        project: {
-          location: { easting: 412345 + score, northing: 287654 - score },
-          items,
-        },
+        projectLocation: { easting: 412345 + score, northing: 287654 - score },
+        waterSources: items
+          .filter(({ label }) => label === "Water source")
+          .map(({ value: source }) => source),
+        items,
       },
     };
     const stage = await createCaseStage(workflow.getStage(at), { payload });

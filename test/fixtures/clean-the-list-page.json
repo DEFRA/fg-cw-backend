@@ -1,8 +1,28 @@
 {
   "title": "Clean the list",
   "page-type": {
-    "type": "clean-the-list",
+    "type": "dedupe",
     "configuration": {
+      "content": {
+        "description": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, contact the customer if you need to, then mark it completed.",
+        "emptyMessage": "There are no SBIs with more than one application.",
+        "showBadge": true,
+        "badgeLabel": "Issues not completed",
+        "progressText": "@.completed of @.total issues completed.",
+        "assignButtonText": "Reassign issues",
+        "headings": {
+          "select": "Reassign",
+          "details": "Issue",
+          "assignee": "Who",
+          "status": "Status"
+        }
+      },
+      "assign": {
+        "requiredRoles": {
+          "allOf": [],
+          "anyOf": ["ROLE_WATER_MANAGEMENT_LEAD"]
+        }
+      },
       "scope": {
         "phase": "PRE_AWARD",
         "stage": "REVIEW_APPLICATION",
@@ -14,400 +34,250 @@
       },
       "groupBy": [
         {
-          "name": "sbi",
           "label": "SBI",
-          "value": "@.payload.identifiers.sbi"
+          "value": "$case.payload.identifiers.sbi"
         }
       ],
-      "issueName": "function:first(@.cases, '@.payload.answers.applicant.business.name')",
-      "journey": {
-        "statuses": [
-          {
-            "code": "NOT_STARTED",
-            "text": "Not started",
-            "colour": "blue"
-          },
-          {
-            "code": "IN_PROGRESS",
-            "text": "In progress",
-            "colour": "turquoise"
-          },
-          {
-            "code": "CONTACTED_CUSTOMER",
-            "text": "Contacted customer",
-            "colour": "yellow"
-          },
-          {
-            "code": "COMPLETED",
-            "text": "Completed",
-            "colour": "green"
-          }
-        ],
-        "initialStatus": "NOT_STARTED",
-        "completedStatus": "COMPLETED",
-        "actions": {
-          "NOT_STARTED": [
-            {
-              "text": "Set to In progress",
-              "command": "start"
-            }
-          ],
-          "IN_PROGRESS": [
-            {
-              "text": "Contact customer",
-              "command": "contact"
-            },
-            {
-              "text": "Completed",
-              "command": "complete",
-              "variant": "secondary"
-            }
-          ],
-          "CONTACTED_CUSTOMER": [
-            {
-              "text": "Completed",
-              "command": "complete"
-            }
-          ],
-          "COMPLETED": [
-            {
-              "text": "Re-open checks",
-              "command": "reopen"
-            }
-          ]
+      "sort": [
+        {
+          "value": "@.details.sbi",
+          "order": "descending"
+        }
+      ],
+      "data": {
+        "details": {
+          "sbi": "@.key.sbi",
+          "businessName": "function:first(@.cases, '$case.payload.answers.applicant.business.name')",
+          "applicationsCount": "function:count(@.cases)",
+          "totalValue": "function:formatCurrency(function:sum(@.cases, '$case.payload.answers.grantAmount'))"
         },
-        "commands": {
-          "start": {
-            "allowedStatuses": ["NOT_STARTED"],
-            "resultStatus": "IN_PROGRESS"
-          },
-          "contact": {
-            "allowedStatuses": ["IN_PROGRESS"],
-            "resultStatus": "CONTACTED_CUSTOMER"
-          },
-          "complete": {
-            "allowedStatuses": ["IN_PROGRESS", "CONTACTED_CUSTOMER"],
-            "resultStatus": "COMPLETED"
-          },
-          "reopen": {
-            "allowedStatuses": ["COMPLETED"],
-            "resultStatus": "IN_PROGRESS"
-          }
+        "assignee": {
+          "name": "$group.assignee.name"
+        },
+        "status": {
+          "tag": "function:groupStatus(@.activeCases)"
         }
       },
-      "pages": {
-        "summary": {
-          "type": "issue-list",
-          "table": {
-            "fields": {
-              "sbi": "@.key.sbi",
-              "applications": "function:count(@.cases)",
-              "totalValue": {
-                "value": "function:sum(@.cases, '@.payload.answers.totalGrantValue')",
-                "format": "pounds"
-              },
-              "assignee": "@.assignee.name",
-              "status": "@.status"
+      "columns": {
+        "details": [
+          {
+            "component": "url",
+            "text": "SBI @.sbi",
+            "href": "@.groupHref"
+          },
+          {
+            "component": "hint",
+            "text": "@.applicationsCount applications, @.totalValue"
+          }
+        ],
+        "assignee": [
+          {
+            "component": "text",
+            "text": "@.name"
+          }
+        ],
+        "status": [
+          {
+            "component": "status",
+            "text": "@.tag",
+            "labelsMap": {
+              "NOT_STARTED": "Not started",
+              "IN_PROGRESS": "In progress",
+              "CONTACTED_CUSTOMER": "Contacted customer",
+              "COMPLETED": "Completed"
             },
-            "head": [
-              {
-                "text": "Issue"
-              },
-              {
-                "text": "Who"
-              },
-              {
-                "text": "Status"
-              }
-            ],
-            "rows": [
-              {
-                "component": "container",
-                "items": [
-                  {
-                    "component": "url",
-                    "text": "SBI @.sbi",
-                    "href": "@.href"
-                  },
-                  {
-                    "component": "hint",
-                    "text": "@.applications applications, @.totalValue"
-                  }
-                ]
-              },
-              {
-                "component": "text",
-                "text": "@.assignee"
-              },
-              {
-                "component": "status",
-                "text": "@.status.text",
-                "colour": "@.status.colour"
-              }
-            ],
-            "sort": [
-              {
-                "field": "sbi",
-                "order": "ascending"
-              }
-            ]
-          },
-          "rowLink": {
-            "page": "issues"
-          },
-          "select": {
-            "page": "assign",
-            "text": "Reassign issues"
-          },
-          "content": [
-            {
-              "component": "paragraph",
-              "text": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, contact the customer if you need to, then mark it completed."
-            },
-            {
-              "component": "paragraph",
-              "classes": "govuk-body govuk-!-margin-bottom-6",
-              "text": "@.completed of @.total issues completed."
+            "classesMap": {
+              "NOT_STARTED": "govuk-tag--blue",
+              "IN_PROGRESS": "govuk-tag--turquoise",
+              "CONTACTED_CUSTOMER": "govuk-tag--yellow",
+              "COMPLETED": "govuk-tag--green"
             }
-          ]
+          }
+        ]
+      },
+      "group": {
+        "headings": {
+          "caseRef": "Case ID",
+          "location": "Location",
+          "score": "Score (%)",
+          "grant": "Grant value",
+          "items": "Items",
+          "date": "Date",
+          "status": "Status"
         },
-        "issues": {
-          "type": "issue",
-          "parent": "summary",
-          "table": {
-            "fields": {
-              "caseRef": "@.caseRef",
-              "easting": "@.payload.answers.project.location.easting",
-              "northing": "@.payload.answers.project.location.northing",
-              "score": "@.payload.answers.score",
-              "value": "@.payload.answers.totalGrantValue",
-              "reservoir": "@.payload.answers.project.items.reservoir",
-              "tank": "@.payload.answers.project.items.storageTank",
-              "pipework": "@.payload.answers.project.items.pipework",
-              "source": "@.payload.answers.project.items.waterSource",
-              "submitted": "@.createdAt",
-              "status": "@.status"
-            },
-            "head": [
-              {
-                "text": "Case ID"
-              },
-              {
-                "text": "Location"
-              },
-              {
-                "text": "Score (%)"
-              },
-              {
-                "text": "Grant value"
-              },
-              {
-                "text": "Items"
-              },
-              {
-                "text": "Date"
-              },
-              {
-                "text": "Status"
-              }
-            ],
-            "rows": [
-              {
-                "component": "url",
-                "text": "@.caseRef",
-                "href": "@.href"
-              },
-              {
-                "component": "container",
-                "items": [
-                  {
-                    "component": "paragraph",
-                    "classes": "govuk-body govuk-!-margin-bottom-1",
-                    "items": [
-                      {
-                        "component": "text",
-                        "text": "E: ",
-                        "classes": "govuk-!-font-weight-bold"
-                      },
-                      {
-                        "component": "text",
-                        "text": "@.easting"
-                      }
-                    ]
-                  },
-                  {
-                    "component": "paragraph",
-                    "classes": "govuk-body govuk-!-margin-bottom-1",
-                    "items": [
-                      {
-                        "component": "text",
-                        "text": "N: ",
-                        "classes": "govuk-!-font-weight-bold"
-                      },
-                      {
-                        "component": "text",
-                        "text": "@.northing"
-                      }
-                    ]
-                  }
-                ]
-              },
-              {
-                "component": "text",
-                "text": "@.score",
-                "format": "percentage"
-              },
-              {
-                "component": "text",
-                "text": "@.value",
-                "format": "pounds"
-              },
-              {
-                "component": "container",
-                "items": [
-                  {
-                    "component": "conditional",
-                    "condition": "@.reservoir",
-                    "whenTrue": {
-                      "component": "paragraph",
-                      "classes": "govuk-body govuk-!-margin-bottom-1",
-                      "items": [
-                        {
-                          "component": "text",
-                          "text": "Reservoir: ",
-                          "classes": "govuk-!-font-weight-bold"
-                        },
-                        {
-                          "component": "text",
-                          "text": "@.reservoir"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "component": "conditional",
-                    "condition": "@.tank",
-                    "whenTrue": {
-                      "component": "paragraph",
-                      "classes": "govuk-body govuk-!-margin-bottom-1",
-                      "items": [
-                        {
-                          "component": "text",
-                          "text": "Storage tank: ",
-                          "classes": "govuk-!-font-weight-bold"
-                        },
-                        {
-                          "component": "text",
-                          "text": "@.tank"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "component": "conditional",
-                    "condition": "@.pipework",
-                    "whenTrue": {
-                      "component": "paragraph",
-                      "classes": "govuk-body govuk-!-margin-bottom-1",
-                      "items": [
-                        {
-                          "component": "text",
-                          "text": "Pipework: ",
-                          "classes": "govuk-!-font-weight-bold"
-                        },
-                        {
-                          "component": "text",
-                          "text": "@.pipework"
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "component": "conditional",
-                    "condition": "@.source",
-                    "whenTrue": {
-                      "component": "paragraph",
-                      "classes": "govuk-body govuk-!-margin-bottom-1",
-                      "items": [
-                        {
-                          "component": "text",
-                          "text": "Water source: ",
-                          "classes": "govuk-!-font-weight-bold"
-                        },
-                        {
-                          "component": "text",
-                          "text": "@.source"
-                        }
-                      ]
-                    }
-                  }
-                ]
-              },
-              {
-                "component": "text",
-                "text": "@.submitted",
-                "format": "formatDate"
-              },
-              {
-                "component": "status",
-                "text": "@.status.text",
-                "colour": "@.status.colour"
-              }
-            ],
-            "sort": [
-              {
-                "field": "submitted",
-                "order": "ascending"
-              }
-            ]
+        "sort": [
+          {
+            "value": "@.date.submitted",
+            "order": "ascending"
+          }
+        ],
+        "data": {
+          "caseRef": {
+            "text": "$case.caseRef",
+            "href": "@.caseHref"
           },
-          "rowLink": {
-            "case": "case-details"
+          "location": {
+            "easting": "$case.payload.answers.projectLocation.easting",
+            "northing": "$case.payload.answers.projectLocation.northing"
+          },
+          "score": {
+            "value": "$case.payload.answers.score"
+          },
+          "grant": {
+            "value": "$case.payload.answers.grantAmount"
+          },
+          "items": {
+            "list": "$case.payload.answers.items[*]"
+          },
+          "date": {
+            "submitted": "$case.payload.submittedAt"
+          },
+          "status": {
+            "name": "$case.currentStatusName",
+            "excluded": "@.isExcluded"
           }
         },
-        "assign": {
-          "type": "assign",
-          "parent": "summary"
-        },
-        "contact": {
-          "type": "command",
-          "parent": "issues",
-          "command": "contact",
-          "caseNote": ["Customer contacted", "CRM ID: @.crmId", "@.note"],
-          "title": "Contact customer",
-          "content": [
+        "columns": {
+          "caseRef": [
             {
-              "component": "ordered-list",
+              "component": "url",
+              "text": "@.text",
+              "href": "@.href"
+            }
+          ],
+          "location": [
+            {
+              "component": "text",
+              "text": "E:@.easting N:@.northing"
+            }
+          ],
+          "score": [
+            {
+              "component": "text",
+              "text": "@.value%"
+            }
+          ],
+          "grant": [
+            {
+              "component": "text",
+              "text": "@.value",
+              "format": "currency"
+            }
+          ],
+          "items": [
+            {
+              "component": "repeat",
+              "itemsRef": "@.list",
               "items": [
                 {
-                  "component": "text",
-                  "text": "Write to the customer using the CRM and ask them which applications they would like to take forward."
-                },
-                {
-                  "component": "text",
-                  "text": "When you have done this, enter the CRM ID here and add any comments needed."
+                  "component": "summary-list",
+                  "rows": [
+                    {
+                      "label": "@.label",
+                      "text": "@.value"
+                    }
+                  ]
                 }
               ]
             }
           ],
-          "caption": "@.label"
-        },
-        "complete": {
-          "type": "command",
-          "parent": "issues",
-          "command": "complete",
-          "title": "Are you sure @.title is completed?",
-          "content": [
+          "date": [
             {
-              "component": "paragraph",
+              "component": "text",
+              "text": "@.submitted",
+              "format": "formatDate"
+            }
+          ],
+          "status": [
+            {
+              "component": "text",
               "text": "@.name"
-            },
-            {
-              "component": "paragraph",
-              "text": "It will be set to Completed and become read only until you re-open it."
             }
           ]
         }
+      },
+      "compare": {
+        "content": [
+          {
+            "component": "paragraph",
+            "classes": "govuk-caption-l",
+            "text": "SBI $.group.key.sbi"
+          },
+          {
+            "component": "heading",
+            "level": 1,
+            "text": "Compare the applications for this SBI"
+          },
+          {
+            "component": "paragraph",
+            "text": "jsonata:$.cases[0].payload.answers.applicant.business.name & ': ' & $count($.cases) & ' applications. Scroll sideways to see them all.'"
+          },
+          {
+            "component": "comparison-table",
+            "caption": "Applications for SBI $.group.key.sbi, one column for each case ID",
+            "columnsRef": "$.cases[*]",
+            "columnHeading": "Case @.caseRef",
+            "emptyValue": "Not asked",
+            "sections": [
+              {
+                "title": "Confirm your details",
+                "rows": [
+                  {
+                    "label": "Business name",
+                    "text": "@.payload.answers.applicant.business.name"
+                  },
+                  {
+                    "label": "Single business identifier (SBI)",
+                    "text": "@.payload.identifiers.sbi"
+                  }
+                ]
+              },
+              {
+                "title": "Project location",
+                "rows": [
+                  {
+                    "label": "Easting",
+                    "text": "@.payload.answers.projectLocation.easting"
+                  },
+                  {
+                    "label": "Northing",
+                    "text": "@.payload.answers.projectLocation.northing"
+                  }
+                ]
+              },
+              {
+                "title": "Water source",
+                "rows": [
+                  {
+                    "label": "Where the water will come from",
+                    "text": "@.payload.answers.waterSources"
+                  }
+                ]
+              },
+              {
+                "title": "Items and estimated cost",
+                "rows": [
+                  {
+                    "label": "Total estimated cost",
+                    "text": "@.payload.answers.totalEstimatedCost",
+                    "format": "money"
+                  },
+                  {
+                    "label": "Grant available (up to 40%, maximum £300,000)",
+                    "text": "@.payload.answers.grantAmount",
+                    "format": "money"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "csv": {
+        "filename": "compare-sbi-{groupKey}.csv",
+        "fixedColumns": ["Section", "Question"],
+        "caseColumnHeading": "Case {caseRef}",
+        "emptyValue": "Not asked"
       }
     }
   }

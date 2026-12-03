@@ -11,7 +11,7 @@ export const pageParams = Joi.object({ caseType: code, pageKey: code });
 // configured page tree.
 export const pagePathParams = pageParams.keys({
   path: Joi.string()
-    .pattern(/^[\w-]+(\/[\w-]+)*$/)
+    .pattern(/^[\w.-]+(\/[\w.-]+)*$/)
     .max(2048)
     .allow(""),
 });

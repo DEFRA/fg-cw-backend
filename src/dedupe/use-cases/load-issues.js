@@ -18,8 +18,13 @@ export const loadIssues = async (page) => {
   }));
 };
 
-export const loadIssue = async (page, key, session) => {
-  const membership = await findMembership(key, page.definition, session);
+export const loadIssue = async (page, key, session, options) => {
+  const membership = await findMembership(
+    key,
+    page.definition,
+    session,
+    options,
+  );
   if (!membership.isIssue) throw Boom.notFound("Issue not found");
   return {
     membership,

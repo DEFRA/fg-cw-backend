@@ -5,17 +5,16 @@ import { Issue } from "../models/issue.js";
 const collection = "dedupe_issues";
 const DUPLICATE_KEY = 11000;
 
-const toIssue = (key, journey, doc) =>
+const toIssue = (key, doc) =>
   doc
     ? new Issue({
         key,
-        journey,
         status: doc.status,
         assignee: doc.assignee,
         history: doc.history,
         version: doc.version,
       })
-    : Issue.notStarted(key, journey);
+    : Issue.notStarted(key);
 
 // An issue's progress belongs to one page: two pages grouping the same
 // cases keep their own.
@@ -42,7 +41,6 @@ export const findIssues = async (keys, page, session) => {
   return keys.map((key) =>
     toIssue(
       key,
-      page.definition.journey,
       docs.find((doc) => doc.keyHash === key.hash),
     ),
   );
@@ -60,7 +58,7 @@ const fields = (issue) => ({
 
 // Optimistic concurrency: a save only lands on the version it was read at.
 // Each record keeps the grouping it was made under, which locks the page's
-// groupBy once any issue has progress (decision 6).
+// groupBy once any issue has progress.
 export const saveIssue = async (issue, page, session) => {
   const id = identity(page, issue.key);
   try {
