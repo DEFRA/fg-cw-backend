@@ -9,7 +9,6 @@ export const EventEnums = {
     STAGE_COMPLETED: "STAGE_COMPLETED",
     CASE_STATUS_CHANGED: "CASE_STATUS_CHANGED",
     NOTE_ADDED: "NOTE_ADDED",
-    CUSTOMER_CONTACTED: "CUSTOMER_CONTACTED",
     EXTERNAL_ACTION_TRIGGERED: "EXTERNAL_ACTION_TRIGGERED",
   },
   eventDescriptions: {
@@ -22,12 +21,10 @@ export const EventEnums = {
     STAGE_COMPLETED: "Stage completed",
     CASE_STATUS_CHANGED: "Case status changed",
     NOTE_ADDED: "General note added",
-    CUSTOMER_CONTACTED: "Customer contacted",
     EXTERNAL_ACTION_TRIGGERED: "External action triggered",
   },
   noteDescriptions: {
     NOTE_ADDED: "General",
-    CUSTOMER_CONTACTED: "Customer contact",
     TASK_COMPLETED: "Task",
     TASK_UPDATED: "Task",
     STAGE_COMPLETED: "Stage",

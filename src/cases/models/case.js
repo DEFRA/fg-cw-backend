@@ -151,14 +151,6 @@ export class Case {
     return timelineEvent.comment;
   }
 
-  // The contact itself happened in the CRM; this keeps a pointer to it on
-  // the case, where the caseworker deciding the application will look.
-  recordCustomerContact({ text, createdBy }) {
-    this.#addTimelineEvent(
-      TimelineEvent.createCustomerContacted({ text, createdBy }),
-    );
-  }
-
   addExternalActionTimelineEvent({ actionName, createdBy }) {
     const timelineEvent = TimelineEvent.createExternalActionTriggered({
       actionName,

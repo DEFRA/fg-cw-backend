@@ -27,10 +27,4 @@ export class CustomerContact {
     this.crmId = id;
     this.note = text;
   }
-
-  get caseNoteText() {
-    return this.note
-      ? `CRM ID: ${this.crmId}\n\n${this.note}`
-      : `CRM ID: ${this.crmId}`;
-  }
 }

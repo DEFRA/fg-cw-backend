@@ -3,10 +3,8 @@ import { auditActions } from "../../common/audit-constants.js";
 import { createPageResponse } from "../../common/create-page-response.js";
 import { withAudit } from "../../common/with-audit.js";
 import { withTransaction } from "../../common/with-transaction.js";
-import {
-  findByCaseRefAndWorkflowCode,
-  update as updateCase,
-} from "../../cases/repositories/case.repository.js";
+import { addNoteToCaseUseCase } from "../../cases/use-cases/add-note-to-case.use-case.js";
+import { resolveJSONPath } from "../../common/resolve-json.js";
 import { CustomerContact } from "../models/customer-contact.js";
 import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
 import { IssueAction } from "../models/issue.js";
@@ -53,6 +51,19 @@ const landing = (page, key, action) =>
 
 const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
 
+// The grant's note template, resolved by the platform against the form.
+// Lines that come out empty (an optional note left blank) are left out.
+const caseNoteText = async (page, contact) => {
+  const lines = await resolveJSONPath({
+    root: {},
+    row: { crmId: contact.crmId, note: contact.note },
+    path: page.definition.caseNote,
+  });
+  return lines.filter((line) => String(line).trim() !== "").join("\n");
+};
+
+// The existing add-note use case, once per case, inside this transaction:
+// every note and its audit event commit with the issue, or none do.
 const recordContactOnCases = async (
   page,
   membership,
@@ -60,17 +71,9 @@ const recordContactOnCases = async (
   user,
   session,
 ) => {
-  for (const caseRef of membership.caseRefs) {
-    const kase = await findByCaseRefAndWorkflowCode(
-      caseRef,
-      page.caseType,
-      session,
-    );
-    kase.recordCustomerContact({
-      text: contact.caseNoteText,
-      createdBy: user.id,
-    });
-    await updateCase(kase, session);
+  const text = await caseNoteText(page, contact);
+  for (const kase of membership.cases) {
+    await addNoteToCaseUseCase({ caseId: kase.id, text, user }, session);
   }
 };
 

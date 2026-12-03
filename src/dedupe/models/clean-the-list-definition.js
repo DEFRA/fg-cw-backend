@@ -238,14 +238,33 @@ const compileTable = (table, subject, payload, location) => {
   return { fields, head: table.head, rows: table.rows, sort };
 };
 
+// What the customer contact form offers a case note template.
+const contactFields = new Set(["crmId", "note"]);
+
+const compileCaseNote = (lines) => {
+  lines.forEach((line, index) =>
+    checkText(line, contactFields, `contact.caseNote[${index}]`),
+  );
+  return lines;
+};
+
 export class CleanTheListDefinition {
-  constructor({ scope, keys, issueName, payloadPaths, summary, issue }) {
+  constructor({
+    scope,
+    keys,
+    issueName,
+    payloadPaths,
+    summary,
+    issue,
+    caseNote,
+  }) {
     this.scope = scope;
     this.keys = keys;
     this.issueName = issueName;
     this.payloadPaths = payloadPaths;
     this.summary = summary;
     this.issue = issue;
+    this.caseNote = caseNote;
   }
 
   static compile(configuration) {
@@ -277,6 +296,7 @@ export class CleanTheListDefinition {
         "issue",
       ),
       payloadPaths: payload.all,
+      caseNote: compileCaseNote(config.contact.caseNote),
     });
   }
 

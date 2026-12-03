@@ -260,6 +260,9 @@
             "order": "ascending"
           }
         ]
+      },
+      "contact": {
+        "caseNote": ["Customer contacted", "CRM ID: @.crmId", "@.note"]
       }
     }
   }

@@ -114,17 +114,16 @@ describe("Issue", () => {
 });
 
 describe("CustomerContact", () => {
-  it("requires a CRM ID and builds the case note", () => {
+  it("requires a CRM ID and tidies the note", () => {
     expect(() => new CustomerContact({ crmId: "  " })).toThrow(
       "Enter the CRM ID",
     );
-    expect(new CustomerContact({ crmId: "CRM-1" }).caseNoteText).toBe(
-      "CRM ID: CRM-1",
-    );
     expect(
-      new CustomerContact({ crmId: "CRM-1", note: "Asked which to keep\r\n" })
-        .caseNoteText,
-    ).toBe("CRM ID: CRM-1\n\nAsked which to keep");
+      new CustomerContact({
+        crmId: " CRM-1 ",
+        note: "Asked which to keep\r\n",
+      }),
+    ).toEqual({ crmId: "CRM-1", note: "Asked which to keep" });
   });
 });
 

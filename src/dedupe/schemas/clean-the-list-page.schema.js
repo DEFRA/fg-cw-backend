@@ -73,6 +73,12 @@ export const cleanTheListConfigurationSchema = Joi.object({
   issueName: fieldValue,
   summary: table.required(),
   issue: table.required(),
+  contact: Joi.object({
+    // The case note added to every case on the issue, one line per entry.
+    // Lines read the form with `@.crmId` and `@.note`; an empty line is left
+    // out, so an optional note adds nothing when it is blank.
+    caseNote: Joi.array().items(Joi.string()).min(1).required(),
+  }).required(),
 });
 
 export const caseListPagesSchema = Joi.object({

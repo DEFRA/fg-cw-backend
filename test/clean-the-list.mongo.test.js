@@ -198,13 +198,20 @@ describe("Clean the list against MongoDB", () => {
       note: "Asked which application to keep",
     });
     expect(contacted.redirect).toMatch(/\/issues\/[\w-]+$/);
+    // The existing add-note use case, on every case, with the configured
+    // template, each audited as an ordinary note.
     for (const caseRef of ["WM-300241", "WM-300242"]) {
       const kase = await findByCaseRefAndWorkflowCode(caseRef, CASE_TYPE);
-      expect(kase.timeline[0].eventType).toBe("CUSTOMER_CONTACTED");
+      expect(kase.timeline[0].eventType).toBe("NOTE_ADDED");
       expect(kase.timeline[0].comment.text).toBe(
-        "CRM ID: CRM-1001\n\nAsked which application to keep",
+        "Customer contacted\nCRM ID: CRM-1001\nAsked which application to keep",
       );
     }
+    const notes = await db
+      .collection("outbox")
+      .find({ "event.audit.entities.action": "ADD_NOTE_TO_CASE" })
+      .toArray();
+    expect(notes.length).toBe(2);
 
     const resolved = await act("244666513", "resolve");
     expect(resolved.redirect).toBe(

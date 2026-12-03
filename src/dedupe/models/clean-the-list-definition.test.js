@@ -146,6 +146,16 @@ describe("CleanTheListDefinition", () => {
       "head and rows need one entry per column",
     ],
     [
+      "a note template with a reference joined to another",
+      (c) => (c.contact.caseNote[1] = "CRM ID: @.crmId@.noteSuffix"),
+      "put spaces around a reference",
+    ],
+    [
+      "a note template reading something the form does not have",
+      (c) => (c.contact.caseNote[1] = "CRM ID: @.caseRef"),
+      "unknown field @.caseRef",
+    ],
+    [
       "an unknown sort field",
       (c) => (c.issue.sort[0].field = "missing"),
       "unknown field missing",
