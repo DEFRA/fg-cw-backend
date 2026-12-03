@@ -1,40 +1,25 @@
 import { IssueConflictError, IssueRuleError } from "./dedupe-errors.js";
 
-export const IssueStatus = Object.freeze({
-  NOT_STARTED: "NOT_STARTED",
-  IN_PROGRESS: "IN_PROGRESS",
-  CONTACTED_CUSTOMER: "CONTACTED_CUSTOMER",
-  RESOLVED: "RESOLVED",
-  RECHECK_REQUIRED: "RECHECK_REQUIRED",
-});
-
-export const IssueAction = Object.freeze({
-  START: "start",
-  CONTACT: "contact",
-  RESOLVE: "resolve",
-});
-
-const allowed = {
-  [IssueStatus.NOT_STARTED]: [IssueAction.START],
-  [IssueStatus.IN_PROGRESS]: [IssueAction.CONTACT, IssueAction.RESOLVE],
-  [IssueStatus.CONTACTED_CUSTOMER]: [IssueAction.RESOLVE],
-  [IssueStatus.RESOLVED]: [],
-  [IssueStatus.RECHECK_REQUIRED]: [IssueAction.CONTACT, IssueAction.RESOLVE],
-};
-
 // One issue on Clean the list: the caseworker's progress through checking
 // the live applications that share a key. The applications themselves belong
 // to their cases; the issue holds only its own state, owner and history.
+//
+// Which commands each status accepts and where they lead are the grant's
+// journey (`IssueJourney`); the issue applies them and keeps the rules that
+// are not configurable: recheck on a new application, version checks and
+// who can be assigned.
 export class Issue {
   constructor({
     key,
-    status = IssueStatus.NOT_STARTED,
+    journey,
+    status = journey.initialStatus,
     assignee = null,
     resolvedCaseRefs = [],
     history = [],
     version = 0,
   }) {
     this.key = key;
+    this.journey = journey;
     this.status = status;
     this.assignee = assignee;
     this.resolvedCaseRefs = resolvedCaseRefs;
@@ -42,8 +27,8 @@ export class Issue {
     this.version = version;
   }
 
-  static notStarted(key) {
-    return new Issue({ key });
+  static notStarted(key, journey) {
+    return new Issue({ key, journey });
   }
 
   // A resolved issue needs checking again once a live application joins that
@@ -54,8 +39,8 @@ export class Issue {
     const arrived = membership.caseRefs.some(
       (caseRef) => !this.resolvedCaseRefs.includes(caseRef),
     );
-    return this.status === IssueStatus.RESOLVED && arrived
-      ? IssueStatus.RECHECK_REQUIRED
+    return this.journey.isResolved(this.status) && arrived
+      ? this.journey.recheckStatus
       : this.status;
   }
 
@@ -63,8 +48,13 @@ export class Issue {
     return this.statusFor(membership) !== this.status;
   }
 
+  isResolved(membership) {
+    return this.journey.isResolved(this.statusFor(membership));
+  }
+
+  // The configured actions for the issue's current status.
   actionsFor(membership) {
-    return allowed[this.statusFor(membership)];
+    return this.journey.actionsIn(this.statusFor(membership));
   }
 
   // Every command reconciles first, so it acts on what the caseworker saw.
@@ -72,7 +62,7 @@ export class Issue {
   #reconcile(membership, at) {
     if (this.needsRecheck(membership)) {
       this.#record("RECHECK_REQUIRED", "System", at);
-      this.status = IssueStatus.RECHECK_REQUIRED;
+      this.status = this.journey.recheckStatus;
     }
   }
 
@@ -82,48 +72,24 @@ export class Issue {
     }
   }
 
-  #transition(action, membership, { by, at }, to, data) {
+  // Moves the issue as the journey configures the command. Entering the
+  // resolved status records the applications it was resolved with.
+  apply(command, membership, { by, at }, data) {
     this.#reconcile(membership, at);
-    if (!allowed[this.status].includes(action)) {
+    if (!this.journey.allows(command, this.status)) {
       throw new IssueRuleError(
-        `An issue that is ${this.status.toLowerCase().replaceAll("_", " ")} cannot be changed that way`,
+        `An issue that is ${this.journey.status(this.status).text.toLowerCase()} cannot be changed that way`,
       );
     }
-    this.status = to;
-    this.#record(action.toUpperCase(), by, at, data);
+    this.status = this.journey.resultOf(command);
+    if (this.journey.isResolved(this.status)) {
+      this.resolvedCaseRefs = membership.caseRefs;
+    }
+    this.#record(command.toUpperCase(), by, at, data);
   }
 
-  start(membership, actor) {
-    this.#transition(
-      IssueAction.START,
-      membership,
-      actor,
-      IssueStatus.IN_PROGRESS,
-    );
-  }
-
-  recordCustomerContact(membership, contact, actor) {
-    this.#transition(
-      IssueAction.CONTACT,
-      membership,
-      actor,
-      IssueStatus.CONTACTED_CUSTOMER,
-      { crmId: contact.crmId },
-    );
-  }
-
-  resolve(membership, actor) {
-    this.#transition(
-      IssueAction.RESOLVE,
-      membership,
-      actor,
-      IssueStatus.RESOLVED,
-    );
-    this.resolvedCaseRefs = membership.caseRefs;
-  }
-
-  // Owners come from the people who can work the case type; anyone else is
-  // refused rather than silently dropped.
+  // Owners come from the people who can be assigned; anyone else is refused
+  // rather than silently dropped.
   assignTo(userId, eligibleUsers, { by, at }) {
     if (!userId) throw new IssueRuleError("Select a caseworker", "assignee");
     const assignee = eligibleUsers.find((user) => user.id === userId);

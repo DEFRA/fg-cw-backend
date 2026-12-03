@@ -1,33 +1,14 @@
-import { IssueStatus } from "../models/issue.js";
-
-// Fixed presentation for the Clean the list process. Grants configure which
-// columns they show; how an issue's status reads is the same for all of them.
-
-export const issueStatusTag = {
-  [IssueStatus.NOT_STARTED]: { text: "Not started", colour: "blue" },
-  [IssueStatus.IN_PROGRESS]: { text: "In progress", colour: "light-blue" },
-  [IssueStatus.CONTACTED_CUSTOMER]: {
-    text: "Contacted customer",
-    colour: "yellow",
-  },
-  [IssueStatus.RESOLVED]: { text: "Resolved", colour: "green" },
-  [IssueStatus.RECHECK_REQUIRED]: {
-    text: "Recheck required",
-    colour: "orange",
-  },
-};
-
-export const issueStatusComponent = (status) => ({
-  component: "status",
-  ...issueStatusTag[status],
-});
+// Fixed presentation for Clean the list. Grants configure their statuses'
+// wording and colours in the journey; this shapes them for both tables.
 
 // What a configured field sees as an issue's or a case's `status`, so one
 // `status` cell reads the same way on both tables.
-export const issueStatusView = (status) => ({
-  code: status,
-  ...issueStatusTag[status],
-});
+export const issueStatusView = (journey, status) => journey.status(status);
+
+export const issueStatusComponent = (journey, status) => {
+  const { text, colour } = journey.status(status);
+  return { component: "status", text, colour };
+};
 
 const themeColours = {
   NEUTRAL: "grey",

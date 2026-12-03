@@ -1,6 +1,7 @@
 import { formatFunctions, parseFormatString } from "../../common/format.js";
 import { cleanTheListConfigurationSchema } from "../schemas/clean-the-list-page.schema.js";
 import { InvalidDefinitionError } from "./dedupe-errors.js";
+import { IssueJourney } from "./issue-journey.js";
 
 // The grant's Clean the list configuration, checked once and compiled into
 // plain metadata. Nothing executable is produced.
@@ -258,6 +259,7 @@ export class CleanTheListDefinition {
     issue,
     caseNote,
     assign,
+    journey,
   }) {
     this.scope = scope;
     this.keys = keys;
@@ -267,6 +269,7 @@ export class CleanTheListDefinition {
     this.issue = issue;
     this.caseNote = caseNote;
     this.assign = assign;
+    this.journey = journey;
   }
 
   static compile(configuration) {
@@ -300,6 +303,7 @@ export class CleanTheListDefinition {
       payloadPaths: payload.all,
       caseNote: compileCaseNote(config.contact.caseNote),
       assign: { requiredRoles: config.assign.requiredRoles ?? null },
+      journey: IssueJourney.compile(config),
     });
   }
 

@@ -261,8 +261,89 @@
           }
         ]
       },
+      "statuses": [
+        {
+          "code": "NOT_STARTED",
+          "text": "Not started",
+          "colour": "blue"
+        },
+        {
+          "code": "IN_PROGRESS",
+          "text": "In progress",
+          "colour": "light-blue"
+        },
+        {
+          "code": "CONTACTED_CUSTOMER",
+          "text": "Contacted customer",
+          "colour": "yellow"
+        },
+        {
+          "code": "RESOLVED",
+          "text": "Resolved",
+          "colour": "green"
+        },
+        {
+          "code": "RECHECK_REQUIRED",
+          "text": "Recheck required",
+          "colour": "orange"
+        }
+      ],
+      "initialStatus": "NOT_STARTED",
+      "resolvedStatus": "RESOLVED",
+      "recheckStatus": "RECHECK_REQUIRED",
+      "actions": {
+        "NOT_STARTED": [
+          {
+            "text": "Set to In progress",
+            "command": "start"
+          }
+        ],
+        "IN_PROGRESS": [
+          {
+            "text": "Contact customer",
+            "command": "contact"
+          },
+          {
+            "text": "Mark as resolved",
+            "command": "resolve",
+            "variant": "secondary"
+          }
+        ],
+        "CONTACTED_CUSTOMER": [
+          {
+            "text": "Mark as resolved",
+            "command": "resolve"
+          }
+        ],
+        "RECHECK_REQUIRED": [
+          {
+            "text": "Contact customer",
+            "command": "contact"
+          },
+          {
+            "text": "Mark as resolved",
+            "command": "resolve",
+            "variant": "secondary"
+          }
+        ],
+        "RESOLVED": []
+      },
+      "start": {
+        "allowedStatuses": ["NOT_STARTED"],
+        "resultStatus": "IN_PROGRESS"
+      },
       "contact": {
+        "allowedStatuses": ["IN_PROGRESS", "RECHECK_REQUIRED"],
+        "resultStatus": "CONTACTED_CUSTOMER",
         "caseNote": ["Customer contacted", "CRM ID: @.crmId", "@.note"]
+      },
+      "resolve": {
+        "allowedStatuses": [
+          "IN_PROGRESS",
+          "CONTACTED_CUSTOMER",
+          "RECHECK_REQUIRED"
+        ],
+        "resultStatus": "RESOLVED"
       }
     }
   }

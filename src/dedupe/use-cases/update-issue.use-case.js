@@ -1,4 +1,3 @@
-import Boom from "@hapi/boom";
 import { auditActions } from "../../common/audit-constants.js";
 import { createPageResponse } from "../../common/create-page-response.js";
 import { withAudit } from "../../common/with-audit.js";
@@ -7,7 +6,7 @@ import { addNoteToCaseUseCase } from "../../cases/use-cases/add-note-to-case.use
 import { resolveJSONPath } from "../../common/resolve-json.js";
 import { CustomerContact } from "../models/customer-contact.js";
 import { IssueConflictError, IssueRuleError } from "../models/dedupe-errors.js";
-import { IssueAction } from "../models/issue.js";
+import { IssueCommand } from "../models/issue-journey.js";
 import { saveIssue } from "../repositories/issue.repository.js";
 import {
   buildResolveViewModel,
@@ -20,8 +19,8 @@ import { loadIssue } from "./load-issues.js";
 import { renderIssuePage } from "./view-clean-the-list.use-case.js";
 
 const forms = {
-  [IssueAction.CONTACT]: buildContactViewModel,
-  [IssueAction.RESOLVE]: buildResolveViewModel,
+  [IssueCommand.CONTACT]: buildContactViewModel,
+  [IssueCommand.RESOLVE]: buildResolveViewModel,
 };
 
 const renderForm = async (page, key, command, form, error) => {
@@ -38,7 +37,10 @@ export const viewIssueFormUseCase = async (command) => {
   const page = await loadCleanTheList(command, { write: true });
   const key = issueKeyFor(page, command.issueKey);
   const { membership, issue } = await loadIssue(page, key);
-  if (!issue.actionsFor(membership).includes(command.action)) {
+  const offered = issue
+    .actionsFor(membership)
+    .some(({ command: offeredCommand }) => offeredCommand === command.action);
+  if (!offered) {
     return { redirect: hrefs.issue(page, key) };
   }
   return renderForm(page, key, command);
@@ -47,16 +49,16 @@ export const viewIssueFormUseCase = async (command) => {
 // Where each action lands, as in the prototype: resolving goes back to the
 // list, everything else stays on the issue.
 const landing = (page, key, action) =>
-  action === IssueAction.RESOLVE ? hrefs.page(page) : hrefs.issue(page, key);
+  action === IssueCommand.RESOLVE ? hrefs.page(page) : hrefs.issue(page, key);
 
 // Success messages, shown once after the redirect (Post/Redirect/Get).
 const notifications = {
-  [IssueAction.CONTACT]: (_page, _key, membership) => ({
+  [IssueCommand.CONTACT]: (_page, _key, membership) => ({
     variant: "success",
     title: "Customer contact recorded",
     text: `A note has been added to each of the ${membership.cases.length} applications`,
   }),
-  [IssueAction.RESOLVE]: (page, key) => ({
+  [IssueCommand.RESOLVE]: (page, key) => ({
     variant: "success",
     title: "Issue resolved",
     text: `${issueTitle(page.definition, key)} has been resolved`,
@@ -98,27 +100,18 @@ const apply = async (command, session) => {
   issue.assertVersion(Number(command.payload.version));
   const by = actor(command.user);
 
-  switch (command.action) {
-    case IssueAction.START:
-      issue.start(membership, by);
-      break;
-    case IssueAction.RESOLVE:
-      issue.resolve(membership, by);
-      break;
-    case IssueAction.CONTACT: {
-      const contact = new CustomerContact(command.payload);
-      issue.recordCustomerContact(membership, contact, by);
-      await recordContactOnCases(
-        page,
-        membership,
-        contact,
-        command.user,
-        session,
-      );
-      break;
-    }
-    default:
-      throw Boom.badRequest(`Unknown issue action "${command.action}"`);
+  if (command.action === IssueCommand.CONTACT) {
+    const contact = new CustomerContact(command.payload);
+    issue.apply(command.action, membership, by, { crmId: contact.crmId });
+    await recordContactOnCases(
+      page,
+      membership,
+      contact,
+      command.user,
+      session,
+    );
+  } else {
+    issue.apply(command.action, membership, by);
   }
 
   await saveIssue(issue, session);
@@ -143,7 +136,8 @@ export const updateIssueUseCase = async (command) => {
     const page = await loadCleanTheList(command, { write: true });
     const key = issueKeyFor(page, command.issueKey);
     const reason = { message: error.message, field: error.field };
-    const backToForm = status === 400 && command.action === IssueAction.CONTACT;
+    const backToForm =
+      status === 400 && command.action === IssueCommand.CONTACT;
     const response = backToForm
       ? await renderForm(page, key, command, command.payload, reason)
       : await renderIssuePage(page, key, command.user, {

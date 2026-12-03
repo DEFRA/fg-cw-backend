@@ -50,6 +50,14 @@ const table = Joi.object({
   sort,
 });
 
+const statusCode = Joi.string().pattern(/^[A-Z][A-Z0-9_]*$/);
+
+// Which statuses a command accepts and the status it moves the issue to.
+const command = {
+  allowedStatuses: Joi.array().items(statusCode).unique().required(),
+  resultStatus: statusCode.required(),
+};
+
 export const cleanTheListConfigurationSchema = Joi.object({
   scope: Joi.object({
     phase: Joi.string().required(),
@@ -73,12 +81,46 @@ export const cleanTheListConfigurationSchema = Joi.object({
   issueName: fieldValue,
   summary: table.required(),
   issue: table.required(),
+  // The journey rules. They are checked as a graph when the workflow is
+  // built (IssueJourney), not only for shape.
+  statuses: Joi.array()
+    .items(
+      Joi.object({
+        code: statusCode.required(),
+        text: Joi.string().required(),
+        colour: Joi.string().required(),
+      }),
+    )
+    .min(2)
+    .unique("code")
+    .required(),
+  initialStatus: statusCode.required(),
+  resolvedStatus: statusCode.required(),
+  // Where the system moves a resolved issue when a new live application
+  // joins it. The assignee is kept.
+  recheckStatus: statusCode.required(),
+  // The buttons each status offers, in order. The first is the primary one.
+  actions: Joi.object()
+    .pattern(
+      statusCode,
+      Joi.array().items(
+        Joi.object({
+          text: Joi.string().required(),
+          command: Joi.string().valid("start", "contact", "resolve").required(),
+          variant: Joi.string().valid("secondary"),
+        }),
+      ),
+    )
+    .required(),
+  start: Joi.object(command).required(),
+  resolve: Joi.object(command).required(),
   assign: Joi.object({
     // Who can be assigned issues; the workflow's roles when left out.
     // Separate from the page's own roles, which decide who sees the page.
     requiredRoles: requiredRolesSchema.optional(),
   }).default({}),
   contact: Joi.object({
+    ...command,
     // The case note added to every case on the issue, one line per entry.
     // Lines read the form with `@.crmId` and `@.note`; an empty line is left
     // out, so an optional note adds nothing when it is blank.

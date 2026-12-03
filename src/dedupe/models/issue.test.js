@@ -1,41 +1,50 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CustomerContact } from "./customer-contact.js";
 import { IssueConflictError, IssueRuleError } from "./dedupe-errors.js";
-import { Issue, IssueAction, IssueStatus } from "./issue.js";
+import { Issue } from "./issue.js";
+import { IssueJourney } from "./issue-journey.js";
 import { IssueKey } from "./issue-key.js";
 
+const journey = IssueJourney.compile(
+  JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../test/fixtures/clean-the-list-page.json",
+        import.meta.url,
+      ),
+    ),
+  )["page-type"].configuration,
+);
 const key = new IssueKey("water-management", { sbi: "244666513" });
 const membership = (...caseRefs) => ({ caseRefs });
 const actor = { by: "user-1", at: "2026-12-02T10:00:00.000Z" };
 const two = membership("A", "B");
+const commands = (issue, members) =>
+  issue.actionsFor(members).map(({ command }) => command);
 
 describe("Issue", () => {
-  it("starts as Not started, offering only Start", () => {
-    const issue = Issue.notStarted(key);
+  it("starts in the journey's initial status, offering its actions", () => {
+    const issue = Issue.notStarted(key, journey);
 
-    expect(issue.statusFor(two)).toBe(IssueStatus.NOT_STARTED);
-    expect(issue.actionsFor(two)).toEqual([IssueAction.START]);
+    expect(issue.statusFor(two)).toBe("NOT_STARTED");
+    expect(issue.actionsFor(two)).toEqual([
+      { text: "Set to In progress", command: "start" },
+    ]);
   });
 
-  it("follows start, contact and resolve", () => {
-    const issue = Issue.notStarted(key);
+  it("follows start, contact and resolve as configured", () => {
+    const issue = Issue.notStarted(key, journey);
 
-    issue.start(two, actor);
-    expect(issue.actionsFor(two)).toEqual([
-      IssueAction.CONTACT,
-      IssueAction.RESOLVE,
-    ]);
+    issue.apply("start", two, actor);
+    expect(commands(issue, two)).toEqual(["contact", "resolve"]);
 
-    issue.recordCustomerContact(
-      two,
-      new CustomerContact({ crmId: "CRM-1" }),
-      actor,
-    );
-    expect(issue.status).toBe(IssueStatus.CONTACTED_CUSTOMER);
-    expect(issue.actionsFor(two)).toEqual([IssueAction.RESOLVE]);
+    issue.apply("contact", two, actor, { crmId: "CRM-1" });
+    expect(issue.status).toBe("CONTACTED_CUSTOMER");
+    expect(commands(issue, two)).toEqual(["resolve"]);
 
-    issue.resolve(two, actor);
-    expect(issue.status).toBe(IssueStatus.RESOLVED);
+    issue.apply("resolve", two, actor);
+    expect(issue.status).toBe("RESOLVED");
     expect(issue.resolvedCaseRefs).toEqual(["A", "B"]);
     expect(issue.actionsFor(two)).toEqual([]);
     expect(issue.history.map(({ type }) => type)).toEqual([
@@ -46,67 +55,65 @@ describe("Issue", () => {
     expect(issue.history[1].data).toEqual({ crmId: "CRM-1" });
   });
 
-  it("refuses an action the status does not allow", () => {
-    const issue = Issue.notStarted(key);
+  it("refuses a command the status does not allow", () => {
+    const issue = Issue.notStarted(key, journey);
 
-    expect(() => issue.resolve(two, actor)).toThrow(IssueRuleError);
-    expect(() =>
-      issue.recordCustomerContact(
-        two,
-        new CustomerContact({ crmId: "X" }),
-        actor,
-      ),
-    ).toThrow(IssueRuleError);
+    expect(() => issue.apply("resolve", two, actor)).toThrow(
+      "An issue that is not started cannot be changed that way",
+    );
+    expect(() => issue.apply("contact", two, actor)).toThrow(IssueRuleError);
   });
 
   it("can be resolved without contacting the customer", () => {
-    const issue = Issue.notStarted(key);
-    issue.start(two, actor);
-    issue.resolve(two, actor);
+    const issue = Issue.notStarted(key, journey);
+    issue.apply("start", two, actor);
+    issue.apply("resolve", two, actor);
 
-    expect(issue.status).toBe(IssueStatus.RESOLVED);
+    expect(issue.status).toBe("RESOLVED");
   });
 
   it("needs a recheck when a live application joins a resolved issue, keeping its assignee", () => {
-    const issue = Issue.notStarted(key);
+    const issue = Issue.notStarted(key, journey);
     issue.assignTo("u1", [{ id: "u1", name: "Alex Morgan" }], actor);
-    issue.start(two, actor);
-    issue.resolve(two, actor);
+    issue.apply("start", two, actor);
+    issue.apply("resolve", two, actor);
     const three = membership("A", "B", "C");
 
-    expect(issue.statusFor(two)).toBe(IssueStatus.RESOLVED);
-    expect(issue.statusFor(three)).toBe(IssueStatus.RECHECK_REQUIRED);
-    expect(issue.actionsFor(three)).toEqual([
-      IssueAction.CONTACT,
-      IssueAction.RESOLVE,
-    ]);
+    expect(issue.statusFor(two)).toBe("RESOLVED");
+    expect(issue.statusFor(three)).toBe("RECHECK_REQUIRED");
+    expect(commands(issue, three)).toEqual(["contact", "resolve"]);
 
-    issue.resolve(three, actor);
+    issue.apply("resolve", three, actor);
     expect(issue.resolvedCaseRefs).toEqual(["A", "B", "C"]);
     expect(issue.history.at(-2).type).toBe("RECHECK_REQUIRED");
     expect(issue.assignee.name).toBe("Alex Morgan");
   });
 
   it("stays resolved when an application is withdrawn", () => {
-    const issue = Issue.notStarted(key);
-    issue.start(two, actor);
-    issue.resolve(membership("A", "B", "C"), actor);
+    const issue = Issue.notStarted(key, journey);
+    issue.apply("start", two, actor);
+    issue.apply("resolve", membership("A", "B", "C"), actor);
 
-    expect(issue.statusFor(two)).toBe(IssueStatus.RESOLVED);
+    expect(issue.statusFor(two)).toBe("RESOLVED");
   });
 
   it("assigns only an eligible user", () => {
-    const issue = Issue.notStarted(key);
+    const issue = Issue.notStarted(key, journey);
     const users = [{ id: "u1", name: "Alex Morgan" }];
 
     expect(issue.assignTo("u1", users, actor)).toBe(true);
     expect(issue.assignee).toEqual({ id: "u1", name: "Alex Morgan" });
     expect(issue.assignTo("u1", users, actor)).toBe(false);
-    expect(() => issue.assignTo("u2", users, actor)).toThrow(IssueRuleError);
+    expect(() => issue.assignTo("", users, actor)).toThrow(
+      "Select a caseworker",
+    );
+    expect(() => issue.assignTo("u2", users, actor)).toThrow(
+      "Select a caseworker from the list",
+    );
   });
 
   it("rejects a change made against an older version", () => {
-    const issue = new Issue({ key, version: 3 });
+    const issue = new Issue({ key, journey, version: 3 });
 
     expect(() => issue.assertVersion(2)).toThrow(IssueConflictError);
     expect(() => issue.assertVersion(3)).not.toThrow();

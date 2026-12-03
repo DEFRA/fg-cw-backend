@@ -1,4 +1,4 @@
-import { IssueAction } from "../models/issue.js";
+import { IssueCommand } from "../models/issue-journey.js";
 import {
   buildFieldRow,
   evaluateField,
@@ -23,7 +23,10 @@ const assigneeName = (issue) => issue.assignee?.name ?? "Not assigned";
 const subjectsFor = (page, membership, issue) => {
   const subject = {
     key: membership.key.values,
-    status: issueStatusView(issue.statusFor(membership)),
+    status: issueStatusView(
+      page.definition.journey,
+      issue.statusFor(membership),
+    ),
     assignee: { name: assigneeName(issue) },
   };
   const toCase = (member) => ({
@@ -120,30 +123,21 @@ export const buildSummaryViewModel = async ({
   };
 };
 
+// Commands that ask for something first (a CRM ID, a confirmation) open
+// their page; the others post straight from the issue.
+const commandsWithPage = new Set([IssueCommand.CONTACT, IssueCommand.RESOLVE]);
+
+// The configured actions for the issue's status, in their configured order.
 const issueActions = (page, membership, issue, canWork) => {
   if (!canWork) return [];
   const base = hrefs.issue(page, membership.key);
-  const actions = issue.actionsFor(membership);
-  const primary = (index) =>
-    index === 0 ? undefined : "govuk-button--secondary";
-  return actions.map((action, index) => {
-    switch (action) {
-      case IssueAction.START:
-        return { form: `${base}/start`, text: "Set to In progress" };
-      case IssueAction.CONTACT:
-        return {
-          href: `${base}/contact`,
-          text: "Contact customer",
-          classes: primary(index),
-        };
-      default:
-        return {
-          href: `${base}/resolve`,
-          text: "Mark as resolved",
-          classes: primary(index),
-        };
-    }
-  });
+  return issue.actionsFor(membership).map(({ command, text, variant }) => ({
+    text,
+    ...(commandsWithPage.has(command)
+      ? { href: `${base}/${command}` }
+      : { form: `${base}/${command}` }),
+    ...(variant && { classes: `govuk-button--${variant}` }),
+  }));
 };
 
 export const buildIssueViewModel = async ({
@@ -172,7 +166,7 @@ export const buildIssueViewModel = async ({
     navigation,
     backLink: backToList(page),
     heading: title,
-    status: issueStatusComponent(status),
+    status: issueStatusComponent(page.definition.journey, status),
     name: issueName(page, membership, issue),
     assignedTo: assigneeName(issue),
     notice: issue.needsRecheck(membership)
