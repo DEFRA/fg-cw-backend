@@ -104,10 +104,10 @@ describe("Dedupe pages against MongoDB", () => {
     cell.component === "container"
       ? cell.items.map((item) => item.text).join(" ")
       : cell.text;
-  // The Items column: one summary list per item, as the epic configures.
+  // The Items column: one bold "label: value" line per item, as FGP-1680 configures.
   const itemsOf = (cell) =>
-    (cell.component === "container" ? cell.items : [cell]).map(
-      (list) => `${list.rows[0].label}: ${list.rows[0].text}`,
+    (cell.component === "container" ? cell.items : [cell]).map((line) =>
+      line.items.map((item) => item.text).join(""),
     );
   const rowFor = async (sbi) =>
     (await summaryRows()).find((row) => textOf(row.cells[0]).includes(sbi));

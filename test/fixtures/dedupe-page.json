@@ -170,10 +170,13 @@
               "itemsRef": "@.list",
               "items": [
                 {
-                  "component": "summary-list",
-                  "rows": [
+                  "component": "paragraph",
+                  "items": [
                     {
-                      "label": "@.label",
+                      "text": "@.label: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
                       "text": "@.value"
                     }
                   ]
