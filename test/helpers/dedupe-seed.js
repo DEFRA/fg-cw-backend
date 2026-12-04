@@ -188,17 +188,19 @@ export const seedDedupePage = async () => {
     statusCode,
     items,
     createdAt,
+    crn,
+    location = { easting: 412345 + score, northing: 287654 - score },
   }) => {
     const at = position(statusCode);
     const payload = {
       submittedAt: createdAt,
-      identifiers: { sbi },
+      identifiers: { sbi, ...(crn && { crn }) },
       answers: {
         applicant: { business: { name: business } },
         grantAmount: value,
         totalEstimatedCost: Math.round(value / 0.4),
         score,
-        projectLocation: { easting: 412345 + score, northing: 287654 - score },
+        projectLocation: location,
         waterSources: items
           .filter(({ label }) => label === "Water source")
           .map(({ value: source }) => source),
