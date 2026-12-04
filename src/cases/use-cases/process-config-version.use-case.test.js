@@ -117,9 +117,9 @@ describe("processConfigVersionUseCase", () => {
     expect(upsert.mock.calls[0][0].status).toBe("draft");
   });
 
-  // The broker publishes farm-payments again under its alias
-  // frps-private-beta, with the same manifest; cw.json's code is the alias.
-  it("records the aliased release under the message's grant", async () => {
+  // The broker publishes the frps-private-beta workflow under its folder name,
+  // farm-payments, as well as under frps-private-beta.
+  it("warns and skips a version whose definition is for another code", async () => {
     fetchConfigFile.mockResolvedValue(definitionFor("frps-private-beta"));
 
     await expect(
@@ -135,12 +135,26 @@ describe("processConfigVersionUseCase", () => {
       ),
     ).resolves.toBeUndefined();
 
-    expect(upsert).toHaveBeenCalledTimes(1);
-    expect(upsert.mock.calls[0][0]).toMatchObject({
-      grantCode: "farm-payments",
-      version: "1.2.6",
-      s3Key: "farm-payments/1.2.6/cw/cw.json",
-    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Skipping config version: farm-payments@1.2.6 (definition is for frps-private-beta)",
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(fetchConfigFile).toHaveBeenCalledTimes(1);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  // Only a definition that builds has a code to compare.
+  it("dead-letters a definition with no code rather than skipping it", async () => {
+    const { code, ...definition } = definitionFor("woodland");
+    fetchConfigFile.mockResolvedValue(definition);
+
+    const error = await failureOf();
+
+    expect(code).toBe("woodland");
+    expect(error.message).toContain('"code" is required');
+    expect(isRetryableFailure(error)).toBe(false);
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it.each([
