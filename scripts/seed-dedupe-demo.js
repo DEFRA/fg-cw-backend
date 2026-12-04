@@ -1,8 +1,16 @@
 // Deliberately opt-in: a large, varied dedupe demo in a fresh local database.
 // It runs the normal spike seed, adds synthetic water management applications
 // for about 50 issues, then works the issues through the real page routes and
-// use cases (assign, start, contact, complete, re-open) as seeded caseworkers,
-// so each issue's history, version and audit events are genuine.
+// use cases (assign, start, contact, resolve, re-open) as seeded caseworkers,
+// so each issue's history, contacts, version and audit events are genuine.
+// Some customers are contacted two or three times, and some issues get a new
+// application after they were started (in progress, contacted or resolved),
+// so the New tags show.
+//
+// The use cases stamp everything with the time the seed runs. So the demo
+// reads like a few weeks' work, each worked issue's history and contact
+// times are then spread over late November, in the same order; the case
+// notes keep the real time.
 //
 // Every name and number is made up, from a fixed random seed, so the same
 // database comes out each time.
@@ -229,8 +237,10 @@ const newApplicant = () => {
   };
 };
 
+// Applications are submitted from September to early November, before any
+// issue is worked, so a new application is always the latest.
 const submittedAt = () => {
-  const day = new Date(Date.UTC(2026, 8, 1) + between(0, 88) * 86400000);
+  const day = new Date(Date.UTC(2026, 8, 1) + between(0, 68) * 86400000);
   day.setUTCHours(between(7, 21), between(0, 59), between(0, 59));
   return day.toISOString();
 };
@@ -288,10 +298,10 @@ const seedApplications = async (addCase) => {
       ...application,
     });
 
-  const contacts = new Map();
+  const applicants = new Map();
   for (let group = 0; group < EXTRA_ISSUES; group++) {
     const applicant = newApplicant();
-    contacts.set(applicant.sbi, applicant.contact);
+    applicants.set(applicant.sbi, applicant);
     const size = weighted([
       [2, 68],
       [3, 20],
@@ -303,6 +313,7 @@ const seedApplications = async (addCase) => {
       previous = applicationFor(applicant, previous);
       await add(applicant, previous, caseStatus());
     }
+    applicant.previous = previous;
     if (chance(0.15)) {
       await add(applicant, applicationFor(applicant, previous), deadStatus());
     }
@@ -320,7 +331,7 @@ const seedApplications = async (addCase) => {
       );
     }
   }
-  return contacts;
+  return applicants;
 };
 
 // More caseworkers who hold the page's assign role, and so can be assigned.
@@ -431,69 +442,182 @@ const contactNotes = [
   () => "",
 ];
 
-// The journeys, as a caseworker would work them.
+// The journeys, as a caseworker would work them. `arrive` is a new
+// application for the SBI arriving at that point.
 const journeys = {
   NOT_STARTED: [],
+  NOT_STARTED_NEW_APPLICATION: ["arrive"],
   IN_PROGRESS: ["start"],
-  IN_PROGRESS_REOPENED: ["start", "complete", "reopen"],
-  CONTACTED_CUSTOMER: ["start", "contact"],
-  COMPLETED: ["start", "complete"],
-  COMPLETED_CONTACTED: ["start", "contact", "complete"],
-  COMPLETED_REOPENED: ["start", "contact", "complete", "reopen", "complete"],
+  IN_PROGRESS_CONTACTED: ["start", "contact"],
+  IN_PROGRESS_CONTACTED_TWICE: ["start", "contact", "contact"],
+  IN_PROGRESS_CONTACTED_THREE_TIMES: ["start", "contact", "contact", "contact"],
+  IN_PROGRESS_NEW_APPLICATION: ["start", "arrive"],
+  IN_PROGRESS_CONTACTED_NEW_APPLICATION: [
+    "start",
+    "contact",
+    "arrive",
+    "contact",
+  ],
+  IN_PROGRESS_REOPENED: ["start", "resolve", "reopen"],
+  RESOLVED: ["start", "resolve"],
+  RESOLVED_CONTACTED: ["start", "contact", "resolve"],
+  RESOLVED_CONTACTED_TWICE: ["start", "contact", "contact", "resolve"],
+  RESOLVED_NEW_APPLICATION: ["start", "contact", "resolve", "arrive"],
+  RESOLVED_REOPENED: [
+    "start",
+    "contact",
+    "resolve",
+    "reopen",
+    "contact",
+    "resolve",
+  ],
 };
 
-const plans = (count) =>
-  shuffle(
-    Array.from({ length: count }, () =>
-      weighted([
-        ["NOT_STARTED", 34],
-        ["IN_PROGRESS", 20],
-        ["IN_PROGRESS_REOPENED", 3],
-        ["CONTACTED_CUSTOMER", 17],
-        ["COMPLETED", 11],
-        ["COMPLETED_CONTACTED", 12],
-        ["COMPLETED_REOPENED", 3],
-      ]),
+// How many issues follow each journey; any left over are not started.
+const journeyCounts = {
+  NOT_STARTED_NEW_APPLICATION: 2,
+  IN_PROGRESS: 6,
+  IN_PROGRESS_CONTACTED: 5,
+  IN_PROGRESS_CONTACTED_TWICE: 4,
+  IN_PROGRESS_CONTACTED_THREE_TIMES: 2,
+  IN_PROGRESS_NEW_APPLICATION: 3,
+  IN_PROGRESS_CONTACTED_NEW_APPLICATION: 3,
+  IN_PROGRESS_REOPENED: 2,
+  RESOLVED: 4,
+  RESOLVED_CONTACTED: 4,
+  RESOLVED_CONTACTED_TWICE: 2,
+  RESOLVED_NEW_APPLICATION: 3,
+  RESOLVED_REOPENED: 2,
+};
+
+// One journey per issue. Issues from the base seed have no generated
+// applicant to send a new application, so they get one without `arrive`.
+const plansFor = (issues, applicants) => {
+  const plans = shuffle(
+    Object.entries(journeyCounts).flatMap(([journey, count]) =>
+      Array(count).fill(journey),
     ),
   );
+  while (plans.length < issues.length) plans.push("NOT_STARTED");
+  const ordered = [...issues].sort(
+    (left, right) => applicants.has(left.sbi) - applicants.has(right.sbi),
+  );
+  const planOf = new Map();
+  for (const issue of ordered) {
+    const index = applicants.has(issue.sbi)
+      ? 0
+      : plans.findIndex((journey) => !journeys[journey].includes("arrive"));
+    planOf.set(issue.sbi, plans.splice(index, 1)[0]);
+  }
+  return planOf;
+};
 
-const workIssues = async ({ call, lead, alex, sam, caseworkers, contacts }) => {
+const hours = 3600000;
+
+// The demo's clock for one issue: it starts in late November and moves on
+// a few hours to a day or so with each step.
+const clockFrom = (start) => {
+  let at = start;
+  return () => {
+    at += between(3, 30) * hours + between(0, 59) * 60000;
+    return new Date(at).toISOString();
+  };
+};
+
+// Moves the issue's history and contacts onto the demo clock, keeping
+// their order. Nothing else is touched.
+const backdate = async (sbi, times, contactTimes) => {
+  const issues = db.collection("dedupe_issues");
+  const doc = await issues.findOne({ "key.sbi": sbi });
+  if (!doc) return;
+  await issues.updateOne(
+    { _id: doc._id },
+    {
+      $set: {
+        history: doc.history.map((entry, index) => ({
+          ...entry,
+          at: times[index] ?? entry.at,
+        })),
+        contacts: (doc.contacts ?? []).map((contact, index) => ({
+          ...contact,
+          at: contactTimes[index] ?? contact.at,
+        })),
+      },
+    },
+  );
+};
+
+const workIssues = async ({
+  call,
+  lead,
+  alex,
+  sam,
+  caseworkers,
+  applicants,
+  addCase,
+}) => {
   const assignees = [lead, alex, ...caseworkers];
   const issues = await listIssues(call, lead);
-  const journeyOf = plans(issues.length);
+  const planOf = plansFor(issues, applicants);
+  const worked = [];
   let crm = 4810233;
-  for (const [index, issue] of issues.entries()) {
-    const journey = journeyOf[index];
+  for (const issue of issues) {
+    const journey = planOf.get(issue.sbi);
     const steps = journeys[journey];
-    const assignee = (journey === "NOT_STARTED" ? chance(0.4) : chance(0.9))
+    const applicant = applicants.get(issue.sbi);
+    const started = steps.includes("start");
+    const assignee = (started ? chance(0.85) : chance(0.4))
       ? pick(assignees)
       : null;
+    const next = clockFrom(
+      Date.UTC(2026, 10, 17) + between(0, 72) * hours + between(0, 59) * 60000,
+    );
+    const times = [];
+    const contactTimes = [];
     if (assignee) {
       await call(pick([lead, alex]), "POST", `${page}/assign`, {
         issue: [issue.token],
         assignee: assignee.id,
       });
+      times.push(next());
     }
     // Unassigned work is done by whoever picked it up, often Sam.
     const worker = assignee ?? pick([sam, alex]);
     for (const step of steps) {
+      const at = next();
+      if (step === "arrive") {
+        await addCase({
+          caseRef: caseRef(),
+          sbi: applicant.sbi,
+          crn: applicant.crn,
+          business: applicant.business,
+          statusCode: "APPLICATION_RECEIVED",
+          createdAt: at,
+          ...applicationFor(applicant, applicant.previous),
+        });
+        continue;
+      }
+      times.push(at);
       const version = await versionOf(call, worker, issue.path);
       if (step === "start" || step === "reopen") {
         await call(worker, "POST", issue.path, { version, command: step });
       } else if (step === "contact") {
+        contactTimes.push(at);
         const name =
-          contacts.get(issue.sbi) ?? `${pick(firstNames)} ${pick(lastNames)}`;
+          applicant?.contact ?? `${pick(firstNames)} ${pick(lastNames)}`;
         await call(worker, "POST", `${issue.path}/contact`, {
           version,
           crmId: `CAS-${crm++}`,
           note: pick(contactNotes)(name),
         });
       } else {
-        await call(worker, "POST", `${issue.path}/complete`, { version });
+        await call(worker, "POST", `${issue.path}/resolve`, { version });
       }
     }
+    if (times.length) await backdate(issue.sbi, times, contactTimes);
+    worked.push({ sbi: issue.sbi, journey, assigned: Boolean(assignee) });
   }
-  return issues.length;
+  return worked;
 };
 
 if (!db.databaseName.startsWith("fgp1594-spike"))
@@ -510,39 +634,60 @@ try {
   const { user: lead, colleagues, addCase } = await seedDedupePage();
   const [alex, sam] = colleagues;
   const caseworkers = await seedCaseworkers();
-  const contacts = await seedApplications(addCase);
+  const applicants = await seedApplications(addCase);
   const call = await pagesServer();
-  const issues = await workIssues({
+  const worked = await workIssues({
     call,
     lead,
     alex,
     sam,
     caseworkers,
-    contacts,
+    applicants,
+    addCase,
   });
 
-  const counts = await db
-    .collection("dedupe_issues")
-    .aggregate([
-      {
-        $group: {
-          _id: { status: "$status", assigned: { $ne: ["$assignee", null] } },
-          count: { $sum: 1 },
-        },
-      },
-      { $sort: { "_id.status": 1, "_id.assigned": 1 } },
-    ])
-    .toArray();
+  const tally = (label, of) => {
+    const counts = {};
+    for (const entry of worked) {
+      const value = of(entry);
+      counts[value] = (counts[value] ?? 0) + 1;
+    }
+    return `${label}: ${Object.entries(counts)
+      .sort()
+      .map(([value, count]) => `${value} ${count}`)
+      .join(", ")}`;
+  };
+  const statusOf = ({ journey }) =>
+    ["IN_PROGRESS", "RESOLVED"].find((status) => journey.startsWith(status)) ??
+    "NOT_STARTED";
+  const stored = await db.collection("dedupe_issues").find().toArray();
+  const contactCount = (sbi) =>
+    stored.find((doc) => doc.key.sbi === sbi)?.contacts?.length ?? 0;
+  const examples = Object.keys(journeys)
+    .map((journey) => {
+      const sbis = worked
+        .filter((entry) => entry.journey === journey)
+        .map((entry) => entry.sbi);
+      return `  ${journey}: ${sbis.slice(0, 4).join(", ")}`;
+    })
+    .join("\n");
   process.stdout.write(
-    `Seeded ${db.databaseName}: ${issues} issues. Sign in as ${lead.name}.\n` +
-      `Stored issue records (issues never touched are Not started and unassigned):\n` +
-      counts
-        .map(
-          ({ _id, count }) =>
-            `  ${_id.status} ${_id.assigned ? "assigned" : "unassigned"}: ${count}`,
-        )
-        .join("\n") +
-      "\n",
+    [
+      `Seeded ${db.databaseName}: ${worked.length} issues. Sign in as ${lead.name}.`,
+      tally("By status", statusOf),
+      tally("Assigned", ({ assigned }) => (assigned ? "yes" : "no")),
+      tally("Contacts", ({ sbi }) => `${contactCount(sbi)} contacts`),
+      `Issues with a new application since they were started: ${
+        worked.filter(
+          ({ journey }) =>
+            journeys[journey].includes("arrive") &&
+            journeys[journey].includes("start"),
+        ).length
+      }`,
+      "SBIs by journey:",
+      examples,
+      "",
+    ].join("\n"),
   );
 } finally {
   await mongoClient.close();
