@@ -32,5 +32,5 @@ export const loadIssue = async (page, key, session, options) => {
   };
 };
 
-// Every status but the completed one counts as open.
-export const isOpen = ({ issue }) => !issue.isCompleted;
+// Every status but Resolved counts as open.
+export const isOpen = ({ issue }) => !issue.isResolved;

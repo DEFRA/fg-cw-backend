@@ -5,12 +5,22 @@ import { Issue } from "../models/issue.js";
 const collection = "dedupe_issues";
 const DUPLICATE_KEY = 11000;
 
+// Statuses from before contacting the customer stopped being a status.
+const legacyStatuses = {
+  CONTACTED_CUSTOMER: "IN_PROGRESS",
+  COMPLETED: "RESOLVED",
+};
+
+// Documents saved before contacts and the starting applications were kept
+// load with none.
 const toIssue = (key, doc) =>
   doc
     ? new Issue({
         key,
-        status: doc.status,
+        status: legacyStatuses[doc.status] ?? doc.status,
         assignee: doc.assignee,
+        contacts: doc.contacts ?? [],
+        casesAtStart: doc.casesAtStart ?? null,
         history: doc.history,
         version: doc.version,
       })
@@ -52,6 +62,8 @@ export const findIssue = async (key, page, session) =>
 const fields = (issue) => ({
   status: issue.status,
   assignee: issue.assignee,
+  contacts: issue.contacts,
+  casesAtStart: issue.casesAtStart,
   history: issue.history,
   updatedAt: new Date(),
 });

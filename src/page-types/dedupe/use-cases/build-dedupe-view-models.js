@@ -5,6 +5,7 @@ import {
 } from "../models/dedupe-columns.js";
 import { evaluateData } from "../models/dedupe-expressions.js";
 import { DedupePage, commandPages } from "../models/dedupe-pages.js";
+import { IssueStatus } from "../models/dedupe-process.js";
 import { assigneeName, hrefs, issueTitle } from "./dedupe-presentation.js";
 import { isOpen } from "./load-issues.js";
 import {
@@ -44,13 +45,39 @@ export const caseContext = (page, member) => ({
   payload: member.payload ?? {},
 });
 
-// What the list's data reads: the group (`@.`) and its stored state
-// (`$group.`). Only live cases are members, so every case is active.
+// One customer contact as configuration reads it: when, who, the CRM ID
+// and the note.
+const contactContext = (contact) => ({
+  at: contact.at,
+  by: contact.by?.name ?? contact.by?.id ?? null,
+  crmId: contact.crmId,
+  note: contact.note,
+});
+
+// What `$group.` reads: the issue's stored state and what is worked out
+// from it on read (contacted, the latest contact, new applications). None
+// of the worked out values is stored.
+export const groupState = (membership, issue) => {
+  const newCases = issue.newCaseRefs(membership.caseRefs);
+  return {
+    assignee: { name: assigneeName(issue) },
+    status: issue.status,
+    contacts: issue.contactsNewestFirst.map(contactContext),
+    contacted: issue.contacted,
+    contactCount: issue.contacts.length,
+    lastContact: issue.lastContact && contactContext(issue.lastContact),
+    newCasesCount: newCases.length,
+    hasNewCases: newCases.length > 0,
+  };
+};
+
+// What the list's data reads: the group (`@.`) and its state (`$group.`).
+// Only live cases are members, so every case is active.
 const groupContext = (page, membership, issue) => {
   const cases = membership.cases.map((member) => caseContext(page, member));
   return {
     "@": { key: membership.key.values, cases, activeCases: cases },
-    $group: { assignee: { name: assigneeName(issue) }, status: issue.status },
+    $group: groupState(membership, issue),
   };
 };
 
@@ -131,15 +158,15 @@ const selectCell = (page, row, index) => ({
 
 const progress = (content, entries) => {
   if (!content.progressText) return [];
-  const completed = entries.filter((entry) => !isOpen(entry)).length;
+  const resolved = entries.filter((entry) => !isOpen(entry)).length;
   return [
     paragraph(
       String(
         interpolate(content.progressText, {
           total: entries.length,
-          completed,
-          resolved: completed,
-          open: entries.length - completed,
+          resolved,
+          completed: resolved,
+          open: entries.length - resolved,
         }),
       ),
       "govuk-body govuk-!-margin-bottom-6",
@@ -278,22 +305,54 @@ const compareLinks = (page, key) => {
 
 const groupRows = (page, membership, issue) => {
   const { group } = page.definition;
-  const $group = {
-    assignee: { name: assigneeName(issue) },
-    status: issue.status,
-  };
+  const $group = groupState(membership, issue);
+  const newCases = new Set(issue.newCaseRefs(membership.caseRefs));
   return sortRows(
     membership.cases.map((member) => ({
       caseRef: member.caseRef,
       data: evaluateData(group.data, {
         $case: caseContext(page, member),
-        "@": { caseHref: hrefs.case(member.id), isExcluded: false },
+        "@": {
+          caseHref: hrefs.case(member.id),
+          isExcluded: false,
+          isNew: newCases.has(member.caseRef),
+        },
         $group,
       }),
     })),
     group.sort,
     (row) => row.caseRef,
   );
+};
+
+// The customer contacts recorded on the issue, as the configured table, or
+// its empty message when there are none.
+const contactsSection = (page, membership, issue) => {
+  const { contacts } = page.definition;
+  if (!contacts) return [];
+  const $group = groupState(membership, issue);
+  const rows = sortRows(
+    issue.contacts.map((contact, index) => ({
+      index: String(index).padStart(6, "0"),
+      data: evaluateData(contacts.data, {
+        "@": contactContext(contact),
+        $group,
+      }),
+    })),
+    contacts.sort,
+    (row) => row.index,
+  );
+  return [
+    heading(contacts.heading, { level: 2, size: "m" }),
+    rows.length
+      ? table({
+          caption: contacts.heading,
+          captionClasses: "govuk-visually-hidden",
+          head: headFor(contacts.columns, contacts.headings),
+          rows: rows.map((row) => cellsFor(contacts.columns, row.data)),
+        })
+      : paragraph(contacts.emptyMessage),
+  ];
 };
 
 export const buildGroupViewModel = ({
@@ -332,6 +391,7 @@ export const buildGroupViewModel = ({
           cellsFor(group.columns, row.data),
         ),
       }),
+      ...contactsSection(page, membership, issue),
       ...actionsForm(page, membership, issue, canWork),
     ],
   };
@@ -367,7 +427,7 @@ const commandPageContent = {
           name: "note",
           label: { text: "Note (optional)", classes: "govuk-label--s" },
           hint: {
-            text: `This is saved as a case note on each of the ${membership.cases.length} applications.`,
+            text: `This is saved on the issue and as a case note on each of the ${membership.cases.length} applications.`,
           },
           rows: 5,
           value: values.note ?? "",
@@ -376,15 +436,15 @@ const commandPageContent = {
       ),
     ],
   }),
-  [DedupePage.COMPLETE]: ({ page, membership, issue }) => {
+  [DedupePage.RESOLVE]: ({ page, membership, issue }) => {
     const name = businessName(page, membership, issue);
-    const completed = page.definition.statusLabel("COMPLETED");
+    const resolved = page.definition.statusLabel(IssueStatus.RESOLVED);
     return {
-      title: `Are you sure ${issueTitle(page.definition, membership.key)} is ${completed.toLowerCase()}?`,
+      title: `Are you sure ${issueTitle(page.definition, membership.key)} is ${resolved.toLowerCase()}?`,
       components: [
         ...(name ? [paragraph(name)] : []),
         paragraph(
-          `It will be set to ${completed} and become read only until you re-open it.`,
+          `It will be set to ${resolved} and become read only until you re-open it.`,
         ),
       ],
       fields: [],

@@ -76,7 +76,7 @@ describe("Dedupe pages against MongoDB", () => {
       name: paragraphs.find((item) => !item.items)?.text,
       assignedTo: assigned?.items[1].text.trim(),
       notice: of("inset-text")[0]?.text,
-      progress: paragraphs.find((item) => /issues completed/.test(item.text))
+      progress: paragraphs.find((item) => /issues resolved/.test(item.text))
         ?.text,
       version: actionsForm && Number(actionsForm.hiddenFields[0].value),
       actions: actionsIn(actionsForm),
@@ -109,6 +109,17 @@ describe("Dedupe pages against MongoDB", () => {
     (cell.component === "container" ? cell.items : [cell]).map((line) =>
       line.items.map((item) => item.text).join(""),
     );
+  // The Customer contacts section: its rows (date, who, CRM ID, message),
+  // or its empty message.
+  const contactsOf = (view) => {
+    const at = view.components.findIndex(
+      (item) => item.text === "Customer contacts",
+    );
+    const next = view.components[at + 1];
+    return next.component === "table"
+      ? next.rows.map((cells) => cells.map(textOf))
+      : next.text;
+  };
   const rowFor = async (sbi) =>
     (await summaryRows()).find((row) => textOf(row.cells[0]).includes(sbi));
   const issuePath = async (sbi) => {
@@ -116,7 +127,7 @@ describe("Dedupe pages against MongoDB", () => {
     return `${page}/issues/${href.split("/issues/")[1]}`;
   };
   // Start and re-open have no page of their own, so they post to the issue
-  // page; contact and complete post to their configured pages below it.
+  // page; contact and resolve post to their pages below it.
   const act = async (sbi, action, payload = {}, status = 200) => {
     const path = await issuePath(sbi);
     const { version } = await get(path);
@@ -165,7 +176,7 @@ describe("Dedupe pages against MongoDB", () => {
         id: PAGE_KEY,
         text: "Clean the list",
         href: `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
-        badge: { text: "3", label: "Issues not completed:" },
+        badge: { text: "3", label: "Issues not resolved:" },
         current: false,
       },
     ]);
@@ -175,11 +186,12 @@ describe("Dedupe pages against MongoDB", () => {
     const view = await summary();
     const rows = await summaryRows();
 
-    expect(view.progress).toBe("0 of 3 issues completed.");
+    expect(view.progress).toBe("0 of 3 issues resolved.");
     expect(view.table.head.map(({ text }) => text)).toEqual([
       "Reassign",
       "Issue",
       "Who",
+      "Customer contacted",
       "Status",
     ]);
     expect(view.components[1].text).toMatch(/^Where SBIs have more than one/);
@@ -201,7 +213,8 @@ describe("Dedupe pages against MongoDB", () => {
       component: "text",
       text: "Not assigned",
     });
-    expect(rows[0].cells[2]).toMatchObject({
+    expect(textOf(rows[0].cells[2]).trim()).toBe("");
+    expect(rows[0].cells[3]).toMatchObject({
       component: "status",
       text: "NOT_STARTED",
       labelsMap: { NOT_STARTED: "Not started" },
@@ -225,7 +238,7 @@ describe("Dedupe pages against MongoDB", () => {
 
     expect(issue.heading).toBe("SBI 244666513");
     // As in the prototype, the issue page does not name the business.
-    expect(issue.name).toBeUndefined();
+    expect(JSON.stringify(issue.components)).not.toContain("Elmwood Land Co");
     expect(issue.status).toBe("Not started");
     expect(issue.table.head.map(({ text }) => text)).toEqual([
       "Case ID",
@@ -285,20 +298,25 @@ describe("Dedupe pages against MongoDB", () => {
         component: "button",
         name: "command",
         value: "start",
-        text: "Set to In progress",
+        text: "Start",
       },
     ]);
+    expect(contactsOf(issue)).toEqual(
+      "The customer has not been contacted about this SBI.",
+    );
   });
 
-  it("works an issue through contact to completed and re-opens it", async () => {
+  it("works an issue through repeat contacts to resolved and re-opens it", async () => {
     await act("244666513", "start");
     const started = await get(await issuePath("244666513"));
     expect(started.status).toBe("In progress");
     expect(started.actions.map(({ text }) => text)).toEqual([
       "Contact customer",
-      "Completed",
+      "Resolve",
     ]);
     expect(started.actions[1].classes).toBe("govuk-button--secondary");
+    const stored = () => db.collection("dedupe_issues").findOne();
+    expect((await stored()).casesAtStart).toEqual(["WM-300241", "WM-300242"]);
 
     const form = await get(`${await issuePath("244666513")}/contact`);
     expect(form.heading).toBe("Contact customer");
@@ -307,12 +325,15 @@ describe("Dedupe pages against MongoDB", () => {
     const missing = await act("244666513", "contact", { crmId: "" }, 400);
     expect(read(missing.data).title).toBe("Contact customer");
     expect(read(missing.data).crmId.errorMessage.text).toBe("Enter the CRM ID");
+    expect((await stored()).contacts).toEqual([]);
 
     const contacted = await act("244666513", "contact", {
       crmId: "CRM-1001",
       note: "Asked which application to keep",
     });
     expect(contacted.redirect).toMatch(/\/issues\/[\w-]+$/);
+    // As in the prototype, no success message.
+    expect(contacted.notification).toBeUndefined();
     // The existing add-note use case, on every case, each audited as an
     // ordinary note.
     for (const caseRef of ["WM-300241", "WM-300242"]) {
@@ -322,78 +343,204 @@ describe("Dedupe pages against MongoDB", () => {
         "Customer contacted\nCRM ID: CRM-1001\nAsked which application to keep",
       );
     }
+
+    // Contact is not a status: it stays In progress and can be repeated.
+    const afterContact = await get(await issuePath("244666513"));
+    expect(afterContact.status).toBe("In progress");
+    expect(afterContact.actions.map(({ text }) => text)).toEqual([
+      "Contact customer",
+      "Resolve",
+    ]);
+    await act("244666513", "contact", { crmId: "CRM-1002" });
     const notes = await db
       .collection("outbox")
       .find({ "event.audit.entities.action": "ADD_NOTE_TO_CASE" })
       .toArray();
-    expect(notes.length).toBe(2);
+    expect(notes.length).toBe(4);
 
-    // As in the prototype, no success message.
-    expect(contacted.notification).toBeUndefined();
-    const afterContact = await get(await issuePath("244666513"));
-    expect(afterContact.actions).toEqual([
-      expect.objectContaining({ text: "Completed" }),
+    const twice = await get(await issuePath("244666513"));
+    expect(twice.status).toBe("In progress");
+    expect(contactsOf(twice)).toEqual([
+      [expect.any(String), "Test ReaderWriter", "CRM-1002", ""],
+      [
+        expect.any(String),
+        "Test ReaderWriter",
+        "CRM-1001",
+        "Asked which application to keep",
+      ],
     ]);
-    expect(afterContact.actions[0].classes).toBeUndefined();
+    const saved = await stored();
+    expect(saved.status).toBe("IN_PROGRESS");
+    expect(
+      saved.contacts.map(({ crmId, note, by }) => [crmId, note, by]),
+    ).toEqual([
+      [
+        "CRM-1001",
+        "Asked which application to keep",
+        { id: actor.id, name: "Test ReaderWriter" },
+      ],
+      ["CRM-1002", "", { id: actor.id, name: "Test ReaderWriter" }],
+    ]);
+    expect(saved.casesAtStart).toEqual(["WM-300241", "WM-300242"]);
+    const listRow = await rowFor("244666513");
+    expect(textOf(listRow.cells[2])).toMatch(/^✓ \d{1,2} \w{3} \d{4}$/);
 
-    const confirm = await get(`${await issuePath("244666513")}/complete`);
-    expect(confirm.heading).toBe("Are you sure SBI 244666513 is completed?");
+    const confirm = await get(`${await issuePath("244666513")}/resolve`);
+    expect(confirm.heading).toBe("Are you sure SBI 244666513 is resolved?");
     expect(confirm.components.map((item) => item.text)).toEqual(
       expect.arrayContaining([
         "Elmwood Land Co",
-        "It will be set to Completed and become read only until you re-open it.",
+        "It will be set to Resolved and become read only until you re-open it.",
       ]),
     );
 
-    const completed = await act("244666513", "complete");
-    expect(completed.notification).toBeUndefined();
-    expect(completed.redirect).toBe(
+    const resolved = await act("244666513", "resolve");
+    expect(resolved.notification).toBeUndefined();
+    expect(resolved.redirect).toBe(
       `/case-types/${CASE_TYPE}/pages/${PAGE_KEY}`,
     );
-    expect((await summary()).progress).toBe("1 of 3 issues completed.");
+    expect((await summary()).progress).toBe("1 of 3 issues resolved.");
     expect(
       (await get(`/types/${CASE_TYPE}/navigation`)).items[1].badge.text,
     ).toBe("2");
 
     const after = await get(await issuePath("244666513"));
-    expect(after.status).toBe("Completed");
+    expect(after.status).toBe("Resolved");
     expect(after.actions.map(({ text, value }) => [text, value])).toEqual([
-      ["Re-open checks", "reopen"],
+      ["Re-open", "reopen"],
     ]);
+    // A resolved issue cannot be contacted.
+    await act("244666513", "contact", { crmId: "CRM-1003" }, 400);
 
-    // Re-open checks: straight back to In progress, no confirmation.
+    // Re-open: straight back to In progress, no confirmation, contacts kept.
     const reopened = await act("244666513", "reopen");
     expect(reopened.redirect).toMatch(/\/issues\/[\w-]+$/);
-    expect((await get(await issuePath("244666513"))).status).toBe(
-      "In progress",
-    );
-    const stored = await db.collection("dedupe_issues").findOne();
-    expect(stored.history.map(({ type }) => type)).toEqual([
+    const back = await get(await issuePath("244666513"));
+    expect(back.status).toBe("In progress");
+    expect(contactsOf(back)).toHaveLength(2);
+    expect((await stored()).history.map(({ type }) => type)).toEqual([
       "START",
       "CONTACT",
-      "COMPLETE",
+      "CONTACT",
+      "RESOLVE",
       "REOPEN",
     ]);
+  });
+
+  it("saves nothing when the contact form is cancelled", async () => {
+    await act("244666513", "start");
+    const path = await issuePath("244666513");
+    const form = await get(`${path}/contact`);
+    const cancel = walk(form.components).find(
+      (item) => item.text === "Cancel and return",
+    );
+
+    // Cancel is a link back to the issue: it posts nothing.
+    expect(cancel).toMatchObject({
+      component: "url",
+      href: expect.any(String),
+    });
+    expect(`/types${cancel.href.slice("/case-types".length)}`).toBe(path);
+    const before = await db.collection("dedupe_issues").findOne();
+    await get(path);
+    expect(await db.collection("dedupe_issues").findOne()).toEqual(before);
+    expect(before.contacts).toEqual([]);
+    expect(
+      await db
+        .collection("outbox")
+        .countDocuments({ "event.audit.entities.action": "ADD_NOTE_TO_CASE" }),
+    ).toBe(0);
+  });
+
+  const newApplication = (caseRef, sbi, createdAt) =>
+    seed.addCase({
+      caseRef,
+      sbi,
+      business: "Hill Top Estates",
+      value: 30000,
+      score: 60,
+      statusCode: "APPLICATION_RECEIVED",
+      items: [],
+      createdAt,
+    });
+  const newTagsOf = (issue) =>
+    issue.table.rows.map((cells) =>
+      cells[0].component === "container"
+        ? cells[0].items.map((item) => item.text)
+        : [cells[0].text],
+    );
+  const listTagsOf = async (sbi) => {
+    const cell = (await rowFor(sbi)).cells[3];
+    return cell.component === "container"
+      ? cell.items.map((item) => item.text)
+      : [cell.text];
+  };
+
+  it("flags an application that arrives after an issue is started", async () => {
+    await act("613048257", "start");
+    expect(await listTagsOf("613048257")).toEqual(["IN_PROGRESS"]);
+    await newApplication("WM-300252", "613048257", "2026-11-22T10:00:00.000Z");
+
+    const issue = await get(await issuePath("613048257"));
+    expect(issue.status).toBe("In progress");
+    expect(newTagsOf(issue).at(-1)).toEqual(["WM-300252", "New"]);
+    expect(newTagsOf(issue).slice(0, -1).flat()).not.toContain("New");
+    expect(await listTagsOf("613048257")).toEqual([
+      "IN_PROGRESS",
+      "New application",
+    ]);
+    const tag = (await rowFor("613048257")).cells[3].items[1];
+    expect(tag).toMatchObject({ component: "status", colour: "orange" });
+
+    // Still new after a contact: contacting does not move the starting point.
+    await act("613048257", "contact", { crmId: "CRM-2001" });
+    expect(newTagsOf(await get(await issuePath("613048257"))).at(-1)).toEqual([
+      "WM-300252",
+      "New",
+    ]);
+  });
+
+  it("flags an application that arrives after a contact", async () => {
+    await act("613048257", "start");
+    await act("613048257", "contact", { crmId: "CRM-2002" });
+    await newApplication("WM-300253", "613048257", "2026-11-23T10:00:00.000Z");
+
+    const issue = await get(await issuePath("613048257"));
+    expect(issue.status).toBe("In progress");
+    expect(newTagsOf(issue).at(-1)).toEqual(["WM-300253", "New"]);
+    expect(await listTagsOf("613048257")).toEqual([
+      "IN_PROGRESS",
+      "New application",
+    ]);
+  });
+
+  it("shows no New tags on an issue that has not been started", async () => {
+    await newApplication("WM-300254", "613048257", "2026-11-24T10:00:00.000Z");
+
+    const issue = await get(await issuePath("613048257"));
+    expect(issue.status).toBe("Not started");
+    expect(newTagsOf(issue).flat()).not.toContain("New");
+    expect(await listTagsOf("613048257")).toEqual(["NOT_STARTED"]);
   });
 
   it("refuses a change made against an out of date issue", async () => {
     const path = await issuePath("824231248");
     await call("POST", path, { version: 0, command: "start" });
 
-    const stale = await call("POST", `${path}/complete`, { version: 0 }, 409);
+    const stale = await call("POST", `${path}/resolve`, { version: 0 }, 409);
 
     expect(stale.data.errorList[0].text).toMatch(/changed by someone else/);
     expect(read(stale.data).status).toBe("In progress");
   });
 
   it("refuses an action the issue does not offer", async () => {
-    const refused = await act("824231248", "complete", {}, 400);
+    const refused = await act("824231248", "resolve", {}, 400);
 
     expect(read(refused.data).actions[0].value).toBe("start");
     expect(refused.data.errorList).toHaveLength(1);
   });
 
-  it("keeps a completed issue completed when an application arrives", async () => {
+  it("keeps a resolved issue resolved, but flagged, when an application arrives", async () => {
     const [alex] = seed.colleagues;
     const token = (await rowFor("613048257")).select.value;
     await call("POST", `${page}/assign`, {
@@ -401,7 +548,7 @@ describe("Dedupe pages against MongoDB", () => {
       assignee: alex.id,
     });
     await act("613048257", "start");
-    await act("613048257", "complete");
+    await act("613048257", "resolve");
     await seed.addCase({
       caseRef: "WM-300250",
       sbi: "613048257",
@@ -417,21 +564,28 @@ describe("Dedupe pages against MongoDB", () => {
 
     // As in the prototype, nothing re-opens it: a caseworker re-opens it by
     // hand. The new application shows in its table.
-    expect(issue.status).toBe("Completed");
+    expect(issue.status).toBe("Resolved");
     expect(issue.assignedTo).toBe("Alex Morgan");
     expect(issue.notice).toBeUndefined();
-    expect(issue.actions.map(({ text }) => text)).toEqual(["Re-open checks"]);
+    expect(issue.actions.map(({ text }) => text)).toEqual(["Re-open"]);
     expect(issue.table.rows).toHaveLength(3);
     expect(issue.table.rows[2][4].items).toEqual([]);
-    expect((await summary()).progress).toBe("1 of 3 issues completed.");
+    expect(newTagsOf(issue).at(-1)).toEqual(["WM-300250", "New"]);
+    expect(await listTagsOf("613048257")).toEqual([
+      "RESOLVED",
+      "New application",
+    ]);
+    expect((await summary()).progress).toBe("1 of 3 issues resolved.");
 
     await act("613048257", "reopen");
     const reopened = await get(await issuePath("613048257"));
     expect(reopened.status).toBe("In progress");
     expect(reopened.assignedTo).toBe("Alex Morgan");
+    // Re-opening does not move the starting point: it is still new.
+    expect(newTagsOf(reopened).at(-1)).toEqual(["WM-300250", "New"]);
   });
 
-  it("keeps a completed issue completed when an application is withdrawn", async () => {
+  it("keeps a resolved issue resolved when an application is withdrawn", async () => {
     await seed.addCase({
       caseRef: "WM-300251",
       sbi: "613048257",
@@ -443,7 +597,7 @@ describe("Dedupe pages against MongoDB", () => {
       createdAt: "2026-11-21T10:00:00.000Z",
     });
     await act("613048257", "start");
-    await act("613048257", "complete");
+    await act("613048257", "resolve");
     await db
       .collection("cases")
       .updateOne(
@@ -453,7 +607,7 @@ describe("Dedupe pages against MongoDB", () => {
 
     const issue = await get(await issuePath("613048257"));
 
-    expect(issue.status).toBe("Completed");
+    expect(issue.status).toBe("Resolved");
     expect(issue.table.rows).toHaveLength(2);
   });
 
@@ -466,7 +620,7 @@ describe("Dedupe pages against MongoDB", () => {
       );
 
     expect(await rowFor("824231248")).toBeUndefined();
-    expect((await summary()).progress).toBe("0 of 2 issues completed.");
+    expect((await summary()).progress).toBe("0 of 2 issues resolved.");
   });
 
   it("reassigns several issues at once", async () => {

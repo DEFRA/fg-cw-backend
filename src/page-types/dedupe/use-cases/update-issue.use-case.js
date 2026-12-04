@@ -42,15 +42,19 @@ export const viewCommandPage = async (located, user) => {
   return renderForm(located, user);
 };
 
-// Where each command lands, as in the prototype: completing goes back to
-// the list, everything else (re-open included) to the issue. As in the
-// prototype there is no success message.
+// Where each command lands: resolving goes back to the list, everything
+// else (contact and re-open included) to the issue. As in the prototype
+// there is no success message.
 const landing = (page, key, command) =>
-  command === IssueCommand.COMPLETE
+  command === IssueCommand.RESOLVE
     ? hrefs.page(page)
     : hrefs.to(page, DedupePage.GROUP, key);
 
-const actor = (user) => ({ by: user.id, at: new Date().toISOString() });
+const actor = (user) => ({
+  by: user.id,
+  name: user.name ?? null,
+  at: new Date().toISOString(),
+});
 
 // The case note, as in the prototype. An optional note left blank is left
 // out.
@@ -86,16 +90,19 @@ const commandFor = (pageType, payload) => {
 const apply = async (command, session) => {
   const { page, key } = command.located;
   const { membership, issue } = await loadIssue(page, key, session);
-  issue.assertVersion(Number(command.payload.version));
+  const version = Number(command.payload.version);
+  issue.assertVersion(version);
   const by = actor(command.user);
   const name = command.action;
 
+  // A contact is kept on the issue, CRM ID and note, and written as a note
+  // on every application; the status does not change.
   if (name === IssueCommand.CONTACT) {
     const contact = new CustomerContact(command.payload);
-    issue.apply(name, by, { crmId: contact.crmId });
+    issue.addContact(contact, by, version);
     await recordContactOnCases(membership, contact, command.user, session);
   } else {
-    issue.apply(name, by);
+    issue.apply(name, by, { caseRefs: membership.caseRefs });
   }
 
   await saveIssue(issue, page, session);

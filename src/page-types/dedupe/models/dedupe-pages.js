@@ -11,7 +11,7 @@ export const DEDUPE_PAGE_TYPE = "dedupe";
 //   assign                              reassign the selected groups
 //   issues/{groupKey}                   one group
 //   issues/{groupKey}/contact           contact the customer
-//   issues/{groupKey}/complete          confirm the group is completed
+//   issues/{groupKey}/resolve           confirm the issue is resolved
 //   issues/{groupKey}/compare           compare its applications
 //   issues/{groupKey}/compare.csv       the comparison as a CSV file
 export const DedupePage = Object.freeze({
@@ -19,7 +19,7 @@ export const DedupePage = Object.freeze({
   ASSIGN: "assign",
   GROUP: "group",
   CONTACT: "contact",
-  COMPLETE: "complete",
+  RESOLVE: "resolve",
   COMPARE: "compare",
   CSV: "csv",
 });
@@ -29,7 +29,7 @@ const GROUPS = "issues";
 // The pages below a group, by their URL segment.
 const belowGroup = Object.freeze({
   contact: DedupePage.CONTACT,
-  complete: DedupePage.COMPLETE,
+  resolve: DedupePage.RESOLVE,
   compare: DedupePage.COMPARE,
   "compare.csv": DedupePage.CSV,
 });
@@ -42,7 +42,7 @@ const segmentOf = Object.fromEntries(
 // page; the others post straight from the group page.
 export const commandPages = Object.freeze({
   [IssueCommand.CONTACT]: DedupePage.CONTACT,
-  [IssueCommand.COMPLETE]: DedupePage.COMPLETE,
+  [IssueCommand.RESOLVE]: DedupePage.RESOLVE,
 });
 
 export const commandOf = (page) =>
@@ -53,7 +53,7 @@ export const commandOf = (page) =>
 const changing = new Set([
   DedupePage.ASSIGN,
   DedupePage.CONTACT,
-  DedupePage.COMPLETE,
+  DedupePage.RESOLVE,
 ]);
 
 export const changesGroups = (page) => changing.has(page);

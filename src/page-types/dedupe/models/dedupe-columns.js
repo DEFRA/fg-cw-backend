@@ -236,6 +236,9 @@ const resolveValue = (value, row) => {
 const asText = (value) =>
   value === null || value === undefined ? "" : String(value);
 
+const formatText = (value, format) =>
+  format && value !== "" ? applyFormat(value, format) : asText(value);
+
 // One configured component as the platform components it becomes: a repeat
 // becomes its items once per entry, anything else one component.
 export const resolveComponent = (node, row) => {
@@ -249,12 +252,10 @@ export const resolveComponent = (node, row) => {
     if (prop === "format") continue;
     resolved[prop] = literalMaps.has(prop) ? value : resolveValue(value, row);
   }
-  if ("text" in resolved) {
-    resolved.text =
-      node.format && resolved.text !== ""
-        ? applyFormat(resolved.text, node.format)
-        : asText(resolved.text);
-  }
+  if ("text" in resolved)
+    resolved.text = formatText(resolved.text, node.format);
+  // A tag with nothing to say is left out rather than shown empty.
+  if (node.component === "status" && resolved.text === "") return [];
   return [resolved];
 };
 

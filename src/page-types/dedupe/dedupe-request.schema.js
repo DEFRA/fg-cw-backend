@@ -21,7 +21,7 @@ export const dedupeQuery = Joi.object({
 // which page it is; the use case checks what it needs.
 export const dedupePayload = Joi.object({
   version: Joi.number().integer().min(0),
-  command: Joi.string().valid("start", "contact", "complete", "reopen"),
+  command: Joi.string().valid("start", "contact", "resolve", "reopen"),
   crmId: Joi.string().allow("").max(200),
   note: Joi.string().allow("").max(5000),
   issue: issueTokens,

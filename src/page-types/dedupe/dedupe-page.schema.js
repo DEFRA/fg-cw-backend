@@ -92,7 +92,7 @@ export const dedupeConfigurationSchema = Joi.object({
     emptyMessage: Joi.string(),
     showBadge: Joi.boolean(),
     badgeLabel: Joi.string(),
-    // Reads `@.total`, `@.open` and `@.completed` (or `@.resolved`).
+    // Reads `@.total`, `@.open` and `@.resolved` (or `@.completed`).
     progressText: Joi.string(),
     assignButtonText: Joi.string(),
     // One heading per column, plus `select` for the Reassign column.
@@ -126,6 +126,16 @@ export const dedupeConfigurationSchema = Joi.object({
     sort: sort.min(1).required(),
     data: data.min(1).required(),
     columns: columns.min(1).required(),
+    // The customer contacts recorded on the issue: one row per contact,
+    // reading `@.at`, `@.by`, `@.crmId` and `@.note`.
+    contacts: Joi.object({
+      heading: Joi.string().required(),
+      emptyMessage: Joi.string().required(),
+      headings: headings.required(),
+      sort: sort.min(1).required(),
+      data: data.min(1).required(),
+      columns: columns.min(1).required(),
+    }),
   }).required(),
   // The Compare page (FGP-1683): its content, with one comparison-table.
   compare: Joi.object({

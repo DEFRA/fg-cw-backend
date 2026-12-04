@@ -13,62 +13,123 @@ describe("Issue", () => {
     const issue = Issue.notStarted(key);
 
     expect(issue.status).toBe("NOT_STARTED");
-    expect(issue.actions).toEqual([
-      { text: "Set to In progress", command: "start" },
-    ]);
+    expect(issue.actions).toEqual([{ text: "Start", command: "start" }]);
+    expect(issue.contacts).toEqual([]);
+    expect(issue.casesAtStart).toBeNull();
   });
 
-  it("follows start, contact and complete as configured", () => {
+  it("follows start and resolve, recording the applications at the start", () => {
     const issue = Issue.notStarted(key);
 
-    issue.apply("start", actor);
-    expect(commands(issue)).toEqual(["contact", "complete"]);
+    issue.apply("start", actor, { caseRefs: ["A-1", "A-2"] });
+    expect(issue.status).toBe("IN_PROGRESS");
+    expect(issue.casesAtStart).toEqual(["A-1", "A-2"]);
+    expect(commands(issue)).toEqual(["contact", "resolve"]);
 
-    issue.apply("contact", actor, { crmId: "CRM-1" });
-    expect(issue.status).toBe("CONTACTED_CUSTOMER");
-    expect(commands(issue)).toEqual(["complete"]);
-
-    issue.apply("complete", actor);
-    expect(issue.status).toBe("COMPLETED");
-    expect(issue.isCompleted).toBe(true);
+    issue.apply("resolve", actor, { caseRefs: ["A-1", "A-2", "A-3"] });
+    expect(issue.status).toBe("RESOLVED");
+    expect(issue.isResolved).toBe(true);
+    expect(issue.casesAtStart).toEqual(["A-1", "A-2"]);
     expect(commands(issue)).toEqual(["reopen"]);
-    expect(issue.history.map(({ type }) => type)).toEqual([
-      "START",
-      "CONTACT",
-      "COMPLETE",
+    expect(issue.history.map(({ type }) => type)).toEqual(["START", "RESOLVE"]);
+  });
+
+  it("records any number of contacts without changing the status", () => {
+    const issue = new Issue({ key, version: 2 });
+    issue.apply("start", actor, { caseRefs: ["A-1", "A-2"] });
+
+    issue.addContact(
+      new CustomerContact({ crmId: "CRM-1", note: "Asked which to keep" }),
+      { ...actor, name: "Alex Morgan" },
+      2,
+    );
+    issue.addContact(
+      new CustomerContact({ crmId: "CRM-2" }),
+      { by: "user-2", at: "2026-12-03T09:00:00.000Z", name: "Sam Lee" },
+      2,
+    );
+
+    expect(issue.status).toBe("IN_PROGRESS");
+    expect(issue.contacted).toBe(true);
+    expect(issue.contacts).toEqual([
+      {
+        at: actor.at,
+        by: { id: "user-1", name: "Alex Morgan" },
+        crmId: "CRM-1",
+        note: "Asked which to keep",
+      },
+      {
+        at: "2026-12-03T09:00:00.000Z",
+        by: { id: "user-2", name: "Sam Lee" },
+        crmId: "CRM-2",
+        note: "",
+      },
     ]);
-    expect(issue.history[1].data).toEqual({ crmId: "CRM-1" });
+    expect(issue.lastContact.crmId).toBe("CRM-2");
+    expect(issue.contactsNewestFirst.map(({ crmId }) => crmId)).toEqual([
+      "CRM-2",
+      "CRM-1",
+    ]);
+    expect(issue.casesAtStart).toEqual(["A-1", "A-2"]);
+    expect(issue.history.at(-1)).toMatchObject({
+      type: "CONTACT",
+      data: { crmId: "CRM-2" },
+    });
+  });
+
+  it("refuses a contact against an older version or outside In progress", () => {
+    const contact = new CustomerContact({ crmId: "CRM-1" });
+    const issue = new Issue({ key, version: 3 });
+
+    expect(() => issue.addContact(contact, actor, 3)).toThrow(IssueRuleError);
+    issue.apply("start", actor, { caseRefs: [] });
+    expect(() => issue.addContact(contact, actor, 2)).toThrow(
+      IssueConflictError,
+    );
+    issue.apply("resolve", actor);
+    expect(() => issue.addContact(contact, actor, 3)).toThrow(IssueRuleError);
+    expect(issue.contacts).toEqual([]);
   });
 
   it("refuses a command the status does not allow", () => {
     const issue = Issue.notStarted(key);
 
-    expect(() => issue.apply("complete", actor)).toThrow(
+    expect(() => issue.apply("resolve", actor)).toThrow(
       "An issue that is not started cannot be changed that way",
     );
     expect(() => issue.apply("contact", actor)).toThrow(IssueRuleError);
     expect(() => issue.apply("reopen", actor)).toThrow(IssueRuleError);
+    issue.apply("start", actor, { caseRefs: [] });
+    expect(() => issue.apply("contact", actor)).toThrow(
+      "contact does not change an issue's status",
+    );
   });
 
-  it("can be completed without contacting the customer", () => {
+  it("works out new applications from the ones it was started with", () => {
     const issue = Issue.notStarted(key);
-    issue.apply("start", actor);
-    issue.apply("complete", actor);
+    expect(issue.newCaseRefs(["A-1", "A-2", "A-3"])).toEqual([]);
 
-    expect(issue.status).toBe("COMPLETED");
+    issue.apply("start", actor, { caseRefs: ["A-1", "A-2"] });
+    expect(issue.newCaseRefs(["A-1", "A-2"])).toEqual([]);
+    expect(issue.newCaseRefs(["A-1", "A-2", "A-3"])).toEqual(["A-3"]);
+
+    issue.apply("resolve", actor);
+    expect(issue.newCaseRefs(["A-2", "A-3"])).toEqual(["A-3"]);
+    expect(issue.status).toBe("RESOLVED");
   });
 
-  it("re-opens a completed issue to In progress, keeping its assignee", () => {
+  it("re-opens a resolved issue to In progress, keeping its assignee and start", () => {
     const issue = Issue.notStarted(key);
     issue.assignTo("u1", [{ id: "u1", name: "Alex Morgan" }], actor);
-    issue.apply("start", actor);
-    issue.apply("complete", actor);
+    issue.apply("start", actor, { caseRefs: ["A-1", "A-2"] });
+    issue.apply("resolve", actor);
 
-    issue.apply("reopen", actor);
+    issue.apply("reopen", actor, { caseRefs: ["A-1", "A-2", "A-3"] });
 
     expect(issue.status).toBe("IN_PROGRESS");
-    expect(issue.isCompleted).toBe(false);
+    expect(issue.isResolved).toBe(false);
     expect(issue.assignee.name).toBe("Alex Morgan");
+    expect(issue.casesAtStart).toEqual(["A-1", "A-2"]);
     expect(issue.history.at(-1).type).toBe("REOPEN");
   });
 

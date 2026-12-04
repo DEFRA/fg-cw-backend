@@ -5,11 +5,14 @@ import { InvalidDefinitionError } from "./dedupe-errors.js";
 // it. A value is one of:
 //
 // - a literal (a number, or a string with no expression in it)
-// - a path: `$case.` reads one application, `$group.` reads the group's
-//   stored state, and `@.` reads the context the BFF gives the row (the
-//   group's `key` and `cases` on the list, `caseHref` on the group page)
-// - a call: `function:name(arg, ...)`, where an argument is another value
-//   or a quoted `$case.` path read from each case in a collection
+// - a path: `$case.` reads one application, `$group.` reads the issue's
+//   state (stored, and worked out from it on read), and `@.` reads the
+//   context the BFF gives the row (the issue's `key` and `cases` on the
+//   list, `caseHref` and `isNew` on the group page, one customer contact in
+//   the group page's contacts table)
+// - a call: `function:name(arg, ...)`, where an argument is another value,
+//   a quoted `$case.` path read from each case in a collection, or quoted
+//   literal text
 //
 // Everything is checked and compiled once, when the definition is built,
 // into plain nodes. Nothing executable comes from configuration.
@@ -49,25 +52,46 @@ export const isCasePath = (parts) =>
   casePaths.has(parts.join(".")) ||
   (parts[0] === "payload" && parts.length > 1);
 
-const groupPaths = new Set(["assignee.name", "status"]);
+// What `$group.` reads. `status`, `assignee` and `contacts` are stored;
+// the rest are worked out on read and never stored: whether the customer
+// has been contacted, the latest contact, and the applications that joined
+// the issue after it was started.
+const groupPaths = new Set([
+  "assignee.name",
+  "status",
+  "contacts",
+  "contacted",
+  "contactCount",
+  "lastContact.at",
+  "lastContact.by",
+  "lastContact.crmId",
+  "lastContact.note",
+  "newCasesCount",
+  "hasNewCases",
+]);
 
 // Where a value is read. The list reads groups; the group page reads cases.
 export const Scope = Object.freeze({
   LIST: "list",
   GROUP: "group",
+  CONTACT: "contact",
 });
 
 const rowPaths = {
   [Scope.LIST]: (parts, keyNames) =>
     parts.length === 2 && parts[0] === "key" && keyNames.has(parts[1]),
   [Scope.GROUP]: (parts) =>
-    parts.length === 1 && ["caseHref", "isExcluded"].includes(parts[0]),
+    parts.length === 1 &&
+    ["caseHref", "isExcluded", "isNew"].includes(parts[0]),
+  [Scope.CONTACT]: (parts) =>
+    parts.length === 1 && ["at", "by", "crmId", "note"].includes(parts[0]),
 };
 
 // Collections a function can read, by scope.
 const collections = {
   [Scope.LIST]: new Set(["cases", "activeCases"]),
   [Scope.GROUP]: new Set(),
+  [Scope.CONTACT]: new Set(),
 };
 
 const sum = (cases, member) =>
@@ -75,6 +99,9 @@ const sum = (cases, member) =>
     const value = Number(read(kase, member));
     return Number.isFinite(value) ? total + value : total;
   }, 0);
+
+const isSet = (value) =>
+  Array.isArray(value) ? value.length > 0 : Boolean(value);
 
 // The `function:` helpers: what each argument is, and what it does. Cases
 // are listed earliest submitted first, so `first` is the earliest.
@@ -96,6 +123,12 @@ const functions = {
   groupStatus: {
     args: ["collection"],
     run: (_args, context) => context.$group.status,
+  },
+  // The text when the value is set (true, a non-zero number, a non-empty
+  // text or list), otherwise nothing: a tag or a tick shown only sometimes.
+  when: {
+    args: ["value", "text"],
+    run: ([value, text]) => (isSet(value) ? text : null),
   },
 };
 
@@ -228,24 +261,37 @@ export class ExpressionCompiler {
     return { kind: "ref", root: "@", parts, all };
   }
 
+  #text(node, location) {
+    if (node.kind !== "quoted") invalid(location, "expected quoted text");
+    if (marker.test(node.text)) {
+      invalid(location, `${node.text}: quoted text is literal`);
+    }
+    return { kind: "literal", value: node.text };
+  }
+
+  #member(node, location) {
+    if (node.kind !== "quoted") invalid(location, "expected a quoted path");
+    return {
+      kind: "member",
+      parts: this.#casePath(node.text, location).parts,
+    };
+  }
+
+  #collection(node, location) {
+    if (node.kind !== "path" || !node.text.startsWith("@.")) {
+      invalid(location, "expected a collection such as @.cases");
+    }
+    const name = node.text.slice(2);
+    if (!collections[this.scope].has(name)) {
+      invalid(location, `unknown collection ${node.text}`);
+    }
+    return { kind: "collection", name };
+  }
+
   #argument(kind, node, location) {
-    if (kind === "member") {
-      if (node.kind !== "quoted") invalid(location, "expected a quoted path");
-      return {
-        kind: "member",
-        parts: this.#casePath(node.text, location).parts,
-      };
-    }
-    if (kind === "collection") {
-      if (node.kind !== "path" || !node.text.startsWith("@.")) {
-        invalid(location, "expected a collection such as @.cases");
-      }
-      const name = node.text.slice(2);
-      if (!collections[this.scope].has(name)) {
-        invalid(location, `unknown collection ${node.text}`);
-      }
-      return { kind: "collection", name };
-    }
+    if (kind === "text") return this.#text(node, location);
+    if (kind === "member") return this.#member(node, location);
+    if (kind === "collection") return this.#collection(node, location);
     if (node.kind === "quoted") invalid(location, "unexpected quoted text");
     return this.#node(node, location);
   }

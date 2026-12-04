@@ -4,16 +4,17 @@
     "type": "dedupe",
     "configuration": {
       "content": {
-        "description": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, contact the customer if you need to, then mark it completed.",
+        "description": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, start it, contact the customer as often as you need to, then resolve it.",
         "emptyMessage": "There are no SBIs with more than one application.",
         "showBadge": true,
-        "badgeLabel": "Issues not completed",
-        "progressText": "@.completed of @.total issues completed.",
+        "badgeLabel": "Issues not resolved",
+        "progressText": "@.resolved of @.total issues resolved.",
         "assignButtonText": "Reassign issues",
         "headings": {
           "select": "Reassign",
           "details": "Issue",
           "assignee": "Who",
+          "contacted": "Customer contacted",
           "status": "Status"
         }
       },
@@ -54,8 +55,14 @@
         "assignee": {
           "name": "$group.assignee.name"
         },
+        "contacted": {
+          "tick": "function:when($group.contacted, '✓')",
+          "date": "$group.lastContact.at",
+          "crmId": "$group.lastContact.crmId"
+        },
         "status": {
-          "tag": "function:groupStatus(@.activeCases)"
+          "tag": "function:groupStatus(@.activeCases)",
+          "newApplications": "function:when($group.hasNewCases, 'New application')"
         }
       },
       "columns": {
@@ -76,6 +83,18 @@
             "text": "@.name"
           }
         ],
+        "contacted": [
+          {
+            "component": "text",
+            "text": "@.tick",
+            "classes": "govuk-!-font-weight-bold govuk-!-margin-right-1"
+          },
+          {
+            "component": "text",
+            "text": "@.date",
+            "format": "formatDate"
+          }
+        ],
         "status": [
           {
             "component": "status",
@@ -83,15 +102,18 @@
             "labelsMap": {
               "NOT_STARTED": "Not started",
               "IN_PROGRESS": "In progress",
-              "CONTACTED_CUSTOMER": "Contacted customer",
-              "COMPLETED": "Completed"
+              "RESOLVED": "Resolved"
             },
             "classesMap": {
               "NOT_STARTED": "govuk-tag--blue",
               "IN_PROGRESS": "govuk-tag--turquoise",
-              "CONTACTED_CUSTOMER": "govuk-tag--yellow",
-              "COMPLETED": "govuk-tag--green"
+              "RESOLVED": "govuk-tag--green"
             }
+          },
+          {
+            "component": "status",
+            "text": "@.newApplications",
+            "colour": "orange"
           }
         ]
       },
@@ -114,7 +136,8 @@
         "data": {
           "caseRef": {
             "text": "$case.caseRef",
-            "href": "@.caseHref"
+            "href": "@.caseHref",
+            "isNew": "function:when(@.isNew, 'New')"
           },
           "location": {
             "easting": "$case.payload.answers.projectLocation.easting",
@@ -143,6 +166,11 @@
               "component": "url",
               "text": "@.text",
               "href": "@.href"
+            },
+            {
+              "component": "status",
+              "text": "@.isNew",
+              "colour": "orange"
             }
           ],
           "location": [
@@ -197,6 +225,63 @@
               "text": "@.name"
             }
           ]
+        },
+        "contacts": {
+          "heading": "Customer contacts",
+          "emptyMessage": "The customer has not been contacted about this SBI.",
+          "headings": {
+            "date": "Date",
+            "by": "Who",
+            "crmId": "CRM ID",
+            "message": "Message"
+          },
+          "sort": [
+            {
+              "value": "@.date.at",
+              "order": "descending"
+            }
+          ],
+          "data": {
+            "date": {
+              "at": "@.at"
+            },
+            "by": {
+              "name": "@.by"
+            },
+            "crmId": {
+              "value": "@.crmId"
+            },
+            "message": {
+              "text": "@.note"
+            }
+          },
+          "columns": {
+            "date": [
+              {
+                "component": "text",
+                "text": "@.at",
+                "format": "formatDateTime"
+              }
+            ],
+            "by": [
+              {
+                "component": "text",
+                "text": "@.name"
+              }
+            ],
+            "crmId": [
+              {
+                "component": "text",
+                "text": "@.value"
+              }
+            ],
+            "message": [
+              {
+                "component": "text",
+                "text": "@.text"
+              }
+            ]
+          }
         }
       },
       "compare": {

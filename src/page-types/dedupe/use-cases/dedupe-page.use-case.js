@@ -20,7 +20,7 @@ export const viewDedupePage = async (command, context) => {
     case DedupePage.GROUP:
       return viewGroup(command);
     case DedupePage.CONTACT:
-    case DedupePage.COMPLETE:
+    case DedupePage.RESOLVE:
       return viewCommandPage(located, command.user);
     case DedupePage.COMPARE:
       return viewCompare(command);
@@ -37,7 +37,7 @@ export const submitDedupePage = async (command, context) => {
   switch (located.pageType) {
     case DedupePage.GROUP:
     case DedupePage.CONTACT:
-    case DedupePage.COMPLETE:
+    case DedupePage.RESOLVE:
       return runIssueCommand(located, command);
     case DedupePage.ASSIGN:
       return assignIssues(located, command);
@@ -46,8 +46,8 @@ export const submitDedupePage = async (command, context) => {
   }
 };
 
-// The tab's badge: the configured label counting the groups not yet
-// completed, when the page shows one and any are open.
+// The tab's badge: the configured label counting the issues not yet
+// resolved, when the page shows one and any are open.
 export const dedupeBadge = async ({ workflow, pageKey }) => {
   const page = dedupePageFor({ workflow }, pageKey);
   const { content } = page.definition;
@@ -57,7 +57,7 @@ export const dedupeBadge = async ({ workflow, pageKey }) => {
   return open
     ? {
         text: String(open),
-        label: `${content.badgeLabel ?? "Issues not completed"}:`,
+        label: `${content.badgeLabel ?? "Issues not resolved"}:`,
       }
     : null;
 };

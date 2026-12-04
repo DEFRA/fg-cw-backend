@@ -13,7 +13,7 @@ describe("dedupe pages", () => {
     [["assign"], DedupePage.ASSIGN, null],
     [["issues", "abc"], DedupePage.GROUP, "abc"],
     [["issues", "abc", "contact"], DedupePage.CONTACT, "abc"],
-    [["issues", "abc", "complete"], DedupePage.COMPLETE, "abc"],
+    [["issues", "abc", "resolve"], DedupePage.RESOLVE, "abc"],
     [["issues", "abc", "compare"], DedupePage.COMPARE, "abc"],
     [["issues", "abc", "compare.csv"], DedupePage.CSV, "abc"],
   ])("resolves %j and builds it back", (segments, page, token) => {
@@ -34,7 +34,7 @@ describe("dedupe pages", () => {
   it("knows which pages run a command and which change groups", () => {
     expect(commandOf(DedupePage.CONTACT)).toBe("contact");
     expect(commandOf(DedupePage.COMPARE)).toBeNull();
-    expect(changesGroups(DedupePage.COMPLETE)).toBe(true);
+    expect(changesGroups(DedupePage.RESOLVE)).toBe(true);
     expect(changesGroups(DedupePage.COMPARE)).toBe(false);
   });
 

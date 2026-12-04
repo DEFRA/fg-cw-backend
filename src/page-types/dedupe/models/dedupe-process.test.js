@@ -5,35 +5,33 @@ import { IssueCommand, IssueStatus, dedupeProcess } from "./dedupe-process.js";
 const exits = (code) =>
   dedupeProcess
     .actionsIn(code)
-    .map(({ command }) => dedupeProcess.resultOf(command))
+    .map(({ command }) => dedupeProcess.resultOf(command, code))
     .filter((next) => next !== code);
 
 describe("dedupeProcess", () => {
-  it("has the prototype's statuses", () => {
+  it("has three statuses", () => {
     expect(dedupeProcess.codes).toEqual([
       "NOT_STARTED",
       "IN_PROGRESS",
-      "CONTACTED_CUSTOMER",
-      "COMPLETED",
+      "RESOLVED",
     ]);
-    expect(dedupeProcess.status("CONTACTED_CUSTOMER")).toEqual({
-      code: "CONTACTED_CUSTOMER",
-      text: "Contacted customer",
-      colour: "yellow",
+    expect(dedupeProcess.status("RESOLVED")).toEqual({
+      code: "RESOLVED",
+      text: "Resolved",
+      colour: "green",
     });
   });
 
-  it("offers the prototype's actions in each status", () => {
+  it("offers the agreed actions in each status", () => {
     const offered = (status) =>
       dedupeProcess.actionsIn(status).map(({ text }) => text);
 
-    expect(offered(IssueStatus.NOT_STARTED)).toEqual(["Set to In progress"]);
+    expect(offered(IssueStatus.NOT_STARTED)).toEqual(["Start"]);
     expect(offered(IssueStatus.IN_PROGRESS)).toEqual([
       "Contact customer",
-      "Completed",
+      "Resolve",
     ]);
-    expect(offered(IssueStatus.CONTACTED_CUSTOMER)).toEqual(["Completed"]);
-    expect(offered(IssueStatus.COMPLETED)).toEqual(["Re-open checks"]);
+    expect(offered(IssueStatus.RESOLVED)).toEqual(["Re-open"]);
   });
 
   it("only offers actions their command accepts", () => {
@@ -44,7 +42,7 @@ describe("dedupeProcess", () => {
     }
   });
 
-  it("can reach Completed from Not started, and leave every other status", () => {
+  it("can reach Resolved from Not started, and leave every status", () => {
     const seen = new Set([dedupeProcess.initialStatus]);
     const queue = [dedupeProcess.initialStatus];
     while (queue.length) {
@@ -53,14 +51,25 @@ describe("dedupeProcess", () => {
       }
     }
 
-    expect(seen.has(IssueStatus.COMPLETED)).toBe(true);
+    expect(seen.has(IssueStatus.RESOLVED)).toBe(true);
     for (const status of dedupeProcess.codes) {
       expect(exits(status).length).toBeGreaterThan(0);
     }
   });
 
+  it("keeps the status when the customer is contacted", () => {
+    expect(dedupeProcess.changesStatus(IssueCommand.CONTACT)).toBe(false);
+    expect(dedupeProcess.resultOf(IssueCommand.CONTACT, "IN_PROGRESS")).toBe(
+      "IN_PROGRESS",
+    );
+    expect(dedupeProcess.allows("contact", "NOT_STARTED")).toBe(false);
+    expect(dedupeProcess.allows("contact", "RESOLVED")).toBe(false);
+  });
+
   it("re-opens to In progress", () => {
-    expect(dedupeProcess.resultOf(IssueCommand.REOPEN)).toBe("IN_PROGRESS");
+    expect(dedupeProcess.resultOf(IssueCommand.REOPEN, "RESOLVED")).toBe(
+      "IN_PROGRESS",
+    );
     expect(dedupeProcess.allows("reopen", "IN_PROGRESS")).toBe(false);
     expect(dedupeProcess.allows("unknown", "IN_PROGRESS")).toBe(false);
   });

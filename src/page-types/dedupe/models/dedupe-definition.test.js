@@ -93,9 +93,7 @@ describe("DedupeDefinition", () => {
       labelsMap: { IN_PROGRESS: "In progress" },
       classesMap: { IN_PROGRESS: "govuk-tag--turquoise" },
     });
-    expect(definition.statusLabel("CONTACTED_CUSTOMER")).toBe(
-      "Contacted customer",
-    );
+    expect(definition.statusLabel("RESOLVED")).toBe("Resolved");
   });
 
   it.each([
@@ -208,13 +206,44 @@ describe("DedupeDefinition", () => {
     ],
     [
       "a status label missing for a status",
-      (c) => delete c.columns.status[0].labelsMap.CONTACTED_CUSTOMER,
-      "labelsMap: missing CONTACTED_CUSTOMER",
+      (c) => delete c.columns.status[0].labelsMap.RESOLVED,
+      "labelsMap: missing RESOLVED",
     ],
     [
       "a status class for a status the process does not have",
-      (c) => (c.columns.status[0].classesMap.RESOLVED = "govuk-tag--green"),
-      "classesMap: RESOLVED is not a status",
+      (c) => (c.columns.status[0].classesMap.COMPLETED = "govuk-tag--green"),
+      "classesMap: COMPLETED is not a status",
+    ],
+    [
+      "an unknown group value",
+      (c) => (c.data.contacted.date = "$group.lastContact.when"),
+      "unknown group value $group.lastContact.when",
+    ],
+    [
+      "unquoted text for when",
+      (c) => (c.data.contacted.tick = "function:when($group.contacted, @.x)"),
+      "expected quoted text",
+    ],
+    [
+      "an expression in when's text",
+      (c) =>
+        (c.data.contacted.tick = "function:when($group.contacted, '@.date')"),
+      "quoted text is literal",
+    ],
+    [
+      "isNew on the list",
+      (c) => (c.data.status.newApplications = "@.isNew"),
+      "unknown value @.isNew",
+    ],
+    [
+      "a contact value the contacts table does not have",
+      (c) => (c.group.contacts.data.by.name = "@.byId"),
+      "group.contacts.data.by.name: unknown value @.byId",
+    ],
+    [
+      "a contacts column without a heading",
+      (c) => delete c.group.contacts.headings.crmId,
+      "group.contacts.columns.crmId: has no heading",
     ],
     [
       "an unknown sort value",

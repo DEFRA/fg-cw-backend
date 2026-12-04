@@ -189,6 +189,17 @@ export class DedupeDefinition {
       listExtraFields,
     );
     const group = compileTable(config.group, compilerFor(Scope.GROUP), "group");
+    const contacts = config.group.contacts
+      ? {
+          heading: config.group.contacts.heading,
+          emptyMessage: config.group.contacts.emptyMessage,
+          ...compileTable(
+            config.group.contacts,
+            compilerFor(Scope.CONTACT),
+            "group.contacts",
+          ),
+        }
+      : null;
 
     return new DedupeDefinition({
       content: config.content,
@@ -197,6 +208,7 @@ export class DedupeDefinition {
       keys,
       list,
       group,
+      contacts,
       compare: compileCompare(config.compare),
       csv: config.csv ?? null,
       statusMaps: compileStatusMaps(config.columns),
