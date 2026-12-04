@@ -1,4 +1,4 @@
-// Clean the list: one record per issue per page. The cases index for each
+// Dedupe pages: one record per issue per page. The cases index for each
 // page's grouping is created when its config version is published
 // (prepareCaseListPages), so it follows the configuration.
 export const up = async (db) => {

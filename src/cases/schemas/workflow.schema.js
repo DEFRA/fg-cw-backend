@@ -1,8 +1,5 @@
 import Joi from "joi";
-import {
-  dedupePageSchema,
-  pageIdPattern,
-} from "../../dedupe/schemas/dedupe-page.schema.js";
+import { pageIdPattern, pageSchema } from "../../pages/page.schema.js";
 import { requiredRolesSchema } from "./requiredRoles.schema.js";
 import { Phase } from "./task.schema.js";
 
@@ -91,12 +88,12 @@ const WorkflowData = Joi.object({
     .optional()
     .label("version"),
   // `cases` holds the case details pages; any other key is a page of its
-  // own, such as a `dedupe` page (Clean the list).
+  // own, served by the page type it names, such as `dedupe`.
   pages: Joi.object({
     cases: Joi.object({
       details: caseSchema.required(),
     }),
-  }).pattern(pageIdPattern, dedupePageSchema),
+  }).pattern(pageIdPattern, pageSchema),
   phases: Joi.array().items(Phase).min(1).required(),
   requiredRoles: requiredRolesSchema.required(),
   definitions: Joi.object().optional(),

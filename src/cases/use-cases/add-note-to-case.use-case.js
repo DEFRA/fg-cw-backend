@@ -18,7 +18,7 @@ import {
 } from "./resolve-current-workflow.use-case.js";
 
 // `session` is optional: a caller adding the same note to several cases
-// (Clean the list's customer contact) passes its transaction so every note
+// (a dedupe page's customer contact) passes its transaction so every note
 // and its audit event commit together.
 const addNoteToCase = async (command, session) => {
   const { caseId, text, user } = command;

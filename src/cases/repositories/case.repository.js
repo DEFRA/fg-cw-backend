@@ -171,7 +171,7 @@ export const update = async (kase, session) => {
       $set: { ...caseDocument, ...supplementaryDataFields(kase) },
       $addToSet: { refs: { $each: refs } },
     },
-    // Clean the list records a contact on several cases in one transaction.
+    // A dedupe page records a contact on several cases in one transaction.
     ...(session ? [{ session }] : []),
   );
   await assertCaseUpdated(kase, result, session);

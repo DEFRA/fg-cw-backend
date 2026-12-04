@@ -11,7 +11,7 @@ export const auditEntities = {
   EXPLORE_SOURCE: "EXPLORE_SOURCE",
   // A caller of this service's public API: the token rows sharing one name.
   API_CLIENT: "API_CLIENT",
-  // One Clean the list issue: the applications sharing a grouping key.
+  // One dedupe issue: the applications sharing a grouping key.
   DEDUPE_ISSUE: "DEDUPE_ISSUE",
 };
 

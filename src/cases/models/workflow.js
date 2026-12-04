@@ -6,8 +6,8 @@ import { requiredRolesSchema } from "../schemas/requiredRoles.schema.js";
 import { uniqueCodes } from "../schemas/unique-codes.schema.js";
 import { createPagesMock } from "./create-pages-mock.js";
 import { Position } from "./position.js";
-import { CleanTheListDefinition } from "../../dedupe/models/clean-the-list-definition.js";
-import { pageIdPattern } from "../../dedupe/schemas/dedupe-page.schema.js";
+import { pageConfigFor, pageConfigs } from "../../pages/models/page-configs.js";
+import { pageIdPattern } from "../../pages/page.schema.js";
 import { RequiredAppRoles } from "./required-app-roles.js";
 import { WorkflowEndpoint } from "./workflow-endpoint.js";
 import { WorkflowExternalAction } from "./workflow-external-action.js";
@@ -56,40 +56,64 @@ export class Workflow {
     workflow.#assertInitialPosition();
     workflow.#assertTransitionTargetsExist();
     workflow.#assertTabActionsExist();
-    workflow.#assertDedupePagesFit();
+    workflow.#assertConfiguredPagesFit();
 
     return workflow;
   }
 
-  // `dedupe` pages (Clean the list), listed beside the case list. Each is a
-  // `pages.<pageId>` entry with a `page-type`; there is at most one.
-  #assertDedupePagesFit() {
-    const entries = Object.entries(this.pages ?? {}).filter(
-      ([pageId, page]) => pageId !== "cases" && page?.["page-type"],
-    );
-    if (entries.length > 1) {
-      throw this.#invalid(
-        `it has ${entries.length} dedupe pages (${entries.map(([pageId]) => pageId).join(", ")}), only one is allowed`,
-      );
+  // Pages listed beside the case list, such as a `dedupe` page. Each is a
+  // `pages.<pageId>` entry with a `page-type`, which decides whether the
+  // page fits this workflow and how many of its pages a workflow may have.
+  #assertConfiguredPagesFit() {
+    const entries = Object.entries(this.configuredPages);
+    for (const pageConfig of Object.values(pageConfigs)) {
+      this.#assertPageCount(pageConfig, entries);
     }
     for (const [pageId, page] of entries) {
       try {
-        if (!pageIdPattern.test(pageId)) {
-          throw new Error(`"${pageId}" is not a URL-safe page id`);
-        }
-        CleanTheListDefinition.compilePage(page).assertFits(this);
+        this.#assertPageFits(pageId, page);
       } catch (error) {
         throw this.#invalid(`page "${pageId}": ${error.message}`);
       }
     }
   }
 
-  // The configured dedupe pages, by page id.
-  get dedupePages() {
+  #assertPageCount({ type, maxPages }, entries) {
+    const ofType = entries.filter(
+      ([, page]) => page["page-type"].type === type,
+    );
+    if (maxPages && ofType.length > maxPages) {
+      throw this.#invalid(
+        `it has ${ofType.length} ${type} pages (${ofType.map(([pageId]) => pageId).join(", ")}), only ${maxPages === 1 ? "one is" : `${maxPages} are`} allowed`,
+      );
+    }
+  }
+
+  #assertPageFits(pageId, page) {
+    if (!pageIdPattern.test(pageId)) {
+      throw new Error(`"${pageId}" is not a URL-safe page id`);
+    }
+    const pageConfig = pageConfigFor(page);
+    if (!pageConfig) {
+      throw new Error(`unknown page type "${page["page-type"].type}"`);
+    }
+    pageConfig.assertFits(page, this);
+  }
+
+  // The configured pages beside the case list, by page id.
+  get configuredPages() {
     return Object.fromEntries(
       Object.entries(this.pages ?? {}).filter(
-        ([pageId, page]) =>
-          pageId !== "cases" && page?.["page-type"]?.type === "dedupe",
+        ([pageId, page]) => pageId !== "cases" && page?.["page-type"],
+      ),
+    );
+  }
+
+  // The configured pages of one page type, by page id.
+  pagesOfType(type) {
+    return Object.fromEntries(
+      Object.entries(this.configuredPages).filter(
+        ([, page]) => page["page-type"].type === type,
       ),
     );
   }

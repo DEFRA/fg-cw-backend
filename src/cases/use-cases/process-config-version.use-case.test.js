@@ -48,12 +48,12 @@ vi.mock("../repositories/config-version.repository.js", () => ({
   upsert,
 }));
 
-const { prepareCaseListPages } = vi.hoisted(() => ({
-  prepareCaseListPages: vi.fn(),
+const { preparePagesUseCase } = vi.hoisted(() => ({
+  preparePagesUseCase: vi.fn(),
 }));
 
-vi.mock("../../dedupe/use-cases/prepare-case-list-pages.js", () => ({
-  prepareCaseListPages,
+vi.mock("../../pages/use-cases/prepare-pages.use-case.js", () => ({
+  preparePagesUseCase,
 }));
 
 const BUCKET = "test-grants-config-6bf3a";
@@ -119,16 +119,16 @@ describe("processConfigVersionUseCase", () => {
     });
   });
 
-  // Decision 6: a version that changes a Clean the list page's groupBy once
+  // Decision 6: a version that changes a dedupe page's groupBy once
   // issues have progress is a bad definition, as bad next time.
   it("dead-letters a version that changes a locked groupBy, without recording it", async () => {
-    prepareCaseListPages.mockRejectedValueOnce(
+    preparePagesUseCase.mockRejectedValueOnce(
       Boom.badRequest("groupBy cannot change once issues have stored progress"),
     );
 
     const error = await failureOf({});
 
-    expect(prepareCaseListPages).toHaveBeenCalledWith(
+    expect(preparePagesUseCase).toHaveBeenCalledWith(
       expect.objectContaining({ code: "woodland" }),
     );
     expect(error.message).toContain("groupBy cannot change");

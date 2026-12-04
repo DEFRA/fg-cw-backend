@@ -22,6 +22,14 @@
 **Platform Client**
 : The API client the grants admin reaches this service through, `fg-gas-backend`. It is managed like any other, except that a request can never revoke the token it is made with.
 
+## Configured pages
+
+**Page**
+: A `pages.<pageId>` entry in a case type's workflow definition, beside `pages.cases`, shown as a tab on that case type's list. It is configuration: its id (the URL segment), title, and its page type's configuration. Code for pages lives in `src/pages`.
+
+**Page Type**
+: The code that serves a page, named by `page-type.type`: its configuration schema, its process and its handlers. Each lives in `src/page-types/<type>/` and is listed in `src/pages/models/page-types.js`. The only page type so far is `dedupe`.
+
 ## De-duplication
 
 **Clean the list**
