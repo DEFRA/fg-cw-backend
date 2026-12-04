@@ -229,6 +229,10 @@ export class Workflow {
     return this.getStage(position).getStatus(position.statusCode);
   }
 
+  isFor(code) {
+    return this.code === code;
+  }
+
   getSchemeName() {
     return this.schemeName ?? this.code;
   }

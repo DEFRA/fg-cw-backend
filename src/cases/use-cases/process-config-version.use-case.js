@@ -98,7 +98,13 @@ const applyConfigVersion = async (eventData) => {
   // Checked before the version is recorded, so a definition no case can use
   // never becomes one a case resolves to.
   const definition = await fetchConfigFile(s3Bucket, s3Key);
-  Workflow.fromDefinition(definition, version);
+  const workflow = Workflow.fromDefinition(definition, version);
+  if (!workflow.isFor(grantCode)) {
+    logger.warn(
+      `Skipping config version: ${grantCode}@${version} (definition is for ${workflow.code})`,
+    );
+    return;
+  }
 
   const configVersion = ConfigVersion.new({
     grantCode,

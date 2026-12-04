@@ -258,27 +258,40 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
     });
   });
 
-  it("records a release whose cw.json has another code under the message's grant, and completes", async () => {
-    const grantCode = aGrantCode("aliased");
-    await putConfigFile(
-      cwKey(grantCode, "1.2.6"),
-      workflowDefinition("frps-private-beta"),
-    );
-    const received = await deliver({
-      manifest: manifestFor(grantCode, "1.2.6"),
+  // The broker publishes a release under its folder name and again under each
+  // name in its alias list, all pointing at the same cw.json. Only the one the
+  // definition's code names is recorded.
+  it("records the event for the definition's code and skips the one for another code", async () => {
+    const folder = aGrantCode("folder");
+    const grantCode = aGrantCode("grant");
+    const warned = vi.spyOn(logger, "warn");
+    await putConfigFile(cwKey(folder, "1.2.6"), workflowDefinition(grantCode));
+    const forFolder = await deliver({
+      manifest: manifestFor(folder, "1.2.6"),
+      grant: folder,
+      version: "1.2.6",
+    });
+    const forGrant = await deliver({
+      manifest: manifestFor(folder, "1.2.6"),
       grant: grantCode,
       version: "1.2.6",
     });
 
     startWorker();
-    await settlesAs(received.MessageId, "COMPLETED");
+    const skipped = await settlesAs(forFolder.MessageId, "COMPLETED");
+    await settlesAs(forGrant.MessageId, "COMPLETED");
 
+    expect(skipped.completionAttempts).toBe(0);
+    expect(skipped).not.toHaveProperty("history");
+    await expect(versionsOf(folder)).resolves.toEqual([]);
     const [version] = await versionsOf(grantCode);
     expect(version).toMatchObject({
-      grantCode,
       version: "1.2.6",
-      s3Key: cwKey(grantCode, "1.2.6"),
+      s3Key: cwKey(folder, "1.2.6"),
     });
+    expect(warned).toHaveBeenCalledWith(
+      `Skipping config version: ${folder}@1.2.6 (definition is for ${grantCode})`,
+    );
   });
 
   it("records the default workflow and completes when the configured variant is absent", async () => {
@@ -369,6 +382,19 @@ describe("config broker events through the inbox", { timeout: 60000 }, () => {
           return {};
         },
         reason: "Invalid JSON in S3 object",
+      },
+      {
+        kind: "a definition with no code",
+        arrange: async (grantCode) => {
+          await putConfigFile(
+            cwKey(grantCode, "1.0.0"),
+            definitionWith(grantCode, (d) => {
+              delete d.code;
+            }),
+          );
+          return {};
+        },
+        reason: '"code" is required',
       },
       {
         kind: "a definition with no initial position",

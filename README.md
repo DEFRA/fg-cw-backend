@@ -190,8 +190,10 @@ In non-production environments, `CONFIGURATION_VARIANT=next` prefers
 the release manifest. A selected file that fails fetching or validation does
 not trigger fallback. Production always selects
 `cw/cw.json`. If the manifest has no selected definition, CW logs a warning and
-completes the inbox message without fetching or recording a version. Errors
-loading or validating a declared definition retain their existing handling.
+completes the inbox message without fetching or recording a version. If the
+selected definition's code is not the event's grant, CW logs a warning and
+completes the inbox message without recording a version. Errors loading or
+validating a declared definition retain their existing handling.
 
 ```
 awslocal sns publish \

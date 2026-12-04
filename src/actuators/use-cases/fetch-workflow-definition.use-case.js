@@ -34,10 +34,10 @@ const toFailure = (error) => {
 
 // A workflow is stored under its definition's own code, so another code would
 // store a different workflow and leave this version without one.
-const assertForGrant = (definition, grantCode) => {
-  if (typeof definition?.code === "string" && definition.code !== grantCode) {
+const assertForGrant = (workflow, grantCode) => {
+  if (!workflow.isFor(grantCode)) {
     throw Boom.badData(
-      `Definition is for "${definition.code}", not "${grantCode}"`,
+      `Definition is for "${workflow.code}", not "${grantCode}"`,
     );
   }
 };
@@ -66,8 +66,7 @@ const fetchAndStore = async ({ grantCode, version, s3Bucket, s3Key }) => {
   try {
     const definition = await fetchConfigFile(s3Bucket, s3Key);
 
-    assertForGrant(definition, grantCode);
-    Workflow.fromDefinition(definition, version);
+    assertForGrant(Workflow.fromDefinition(definition, version), grantCode);
     await store(definition, grantCode, version);
 
     return WorkflowDefinitionFetch.stored();
