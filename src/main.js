@@ -1,6 +1,7 @@
 import process from "node:process";
 import { actuators } from "./actuators/index.js";
 import { cases } from "./cases/index.js";
+import { pages } from "./pages/index.js";
 import { checkDeclaredIndexes } from "./common/buckets/indexes.js";
 import { listBuckets } from "./common/buckets/registry.js";
 import { config } from "./common/config.js";
@@ -21,7 +22,7 @@ process.on("uncaughtException", (error) => {
 });
 
 const server = await createServer();
-await server.register([cases, users, actuators]);
+await server.register([cases, pages, users, actuators]);
 logConfigurationVariant(config, logger);
 await server.start();
 

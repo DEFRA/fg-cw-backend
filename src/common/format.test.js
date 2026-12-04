@@ -71,6 +71,32 @@ describe("formatFunctions", () => {
     });
   });
 
+  describe("money", () => {
+    it("shows whole pounds with thousands separators", () => {
+      expect(formatFunctions.money(68900)).toBe("£68,900");
+      expect(formatFunctions.money(95000.4)).toBe("£95,000");
+    });
+
+    it("shows another currency by its code", () => {
+      expect(formatFunctions.money(68900, "EUR")).toBe("€68,900");
+    });
+
+    it("leaves a missing value blank", () => {
+      expect(formatFunctions.money("")).toBe("");
+      expect(formatFunctions.money(null)).toBe("");
+    });
+  });
+
+  describe("currency", () => {
+    it("shows whole pounds", () => {
+      expect(formatFunctions.currency(411500)).toBe("£411,500");
+    });
+
+    it("leaves a missing value blank", () => {
+      expect(formatFunctions.currency(undefined)).toBe("");
+    });
+  });
+
   describe("penniesToPounds", () => {
     it("should convert pennies to pounds with proper formatting", () => {
       const result = formatFunctions.penniesToPounds(35150);

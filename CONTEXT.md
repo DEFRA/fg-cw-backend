@@ -21,3 +21,22 @@
 
 **Platform Client**
 : The API client the grants admin reaches this service through, `fg-gas-backend`. It is managed like any other, except that a request can never revoke the token it is made with.
+
+## Configured pages
+
+**Page**
+: A `pages.<pageId>` entry in a case type's workflow definition, beside `pages.cases`, shown as a tab on that case type's list. It is configuration: its id (the URL segment), title, and its page type's configuration. Code for pages lives in `src/pages`.
+
+**Page Type**
+: The code that serves a page, named by `page-type.type`: its configuration schema, its process and its handlers. Each lives in `src/page-types/<type>/` and is listed in `src/pages/models/page-types.js`. The only page type so far is `dedupe`.
+
+## De-duplication
+
+**Clean the list**
+: A case list page where caseworkers find applications that may be duplicates and work through them. It is a `dedupe` page in a case type's workflow definition (`pages.<pageId>`) and shown as a tab on that case type's list.
+
+**Issue**
+: The applications in one case type that share a grouping key (such as SBI), when there is more than one. Applications in an excluded status (withdrawn, rejected) are not part of it. Its status is Not started, In progress, Contacted customer or Completed. The FGP-1439 config calls it a group (`group`, `$group.`). Avoid: duplicate group.
+
+**Grouping Key**
+: The configured case values that decide which issue an application belongs to. Changing it changes every issue's identity.
