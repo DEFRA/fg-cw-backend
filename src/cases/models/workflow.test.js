@@ -163,6 +163,17 @@ describe("Workflow", () => {
     });
   };
 
+  describe("isFor", () => {
+    it.each([
+      ["its own code", "frps-private-beta", true],
+      ["another code", "farm-payments", false],
+    ])("answers %s", (_, code, expected) => {
+      expect(
+        Workflow.createMock({ code: "frps-private-beta" }).isFor(code),
+      ).toBe(expected);
+    });
+  });
+
   describe("getSchemeName", () => {
     it("returns schemeName when it is defined", () => {
       const workflow = Workflow.createMock({
