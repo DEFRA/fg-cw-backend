@@ -4,18 +4,21 @@ import { describe, expect, it, vi } from "vitest";
 import { db } from "../../common/mongo-client.js";
 import { WorkflowEndpoint } from "../models/workflow-endpoint.js";
 import { Workflow } from "../models/workflow.js";
-import { createRoleFilter } from "../use-cases/find-cases.use-case.js";
+import { createRoleFilter } from "../use-cases/create-role-filter.js";
 import {
   findAll,
   findAllCodes,
-  findByCode,
   findByCodeAndVersion,
   findStoredVersions,
   findStoredWorkflowRow,
+  findWorkflowNames,
   save,
   saveFromDefinition,
 } from "./workflow.repository.js";
-import { storedWorkflowPipeline } from "./workflow/admin-workflow-query.js";
+import {
+  storedWorkflowPipeline,
+  WORKFLOW_NAMES_PROJECTION,
+} from "./workflow/admin-workflow-query.js";
 import { WorkflowDocument } from "./workflow/workflow-document.js";
 
 vi.mock("../../common/mongo-client.js");
@@ -233,134 +236,6 @@ describe("findAll", () => {
   });
 });
 
-describe("findByCode", () => {
-  it("returns the legacy 0.0.0 workflow by default", async () => {
-    const workflowDocument = WorkflowDocument.createMock();
-
-    const findOne = vi.fn().mockResolvedValue(workflowDocument);
-
-    db.collection = vi.fn().mockReturnValue({
-      findOne,
-    });
-
-    const code = "123";
-    const result = await findByCode(code);
-
-    expect(db.collection).toHaveBeenCalledWith("workflows");
-    expect(findOne).toHaveBeenCalledWith({ code, version: "0.0.0" });
-    expect(result._id.toString()).toEqual(workflowDocument._id.toString());
-    expect(result.templates).toEqual(workflowDocument.templates);
-    expect(result.version).toEqual("0.0.0");
-  });
-
-  it("returns the requested version when passed explicitly", async () => {
-    const workflowDocument = WorkflowDocument.createMock();
-
-    const findOne = vi.fn().mockResolvedValue(workflowDocument);
-
-    db.collection = vi.fn().mockReturnValue({
-      findOne,
-    });
-
-    await findByCode("123", "1.0.2");
-
-    expect(findOne).toHaveBeenCalledWith({ code: "123", version: "1.0.2" });
-  });
-
-  it("maps status option comment when present", async () => {
-    const workflowDocument = WorkflowDocument.createMock();
-    workflowDocument.phases[0].stages[0].taskGroups[0].tasks[0].valueOptions[0].comment =
-      {
-        label: "Explain this outcome",
-        helpText: "You must include an explanation for auditing purposes.",
-        mandatory: true,
-      };
-
-    db.collection = vi.fn().mockReturnValue({
-      findOne: vi.fn().mockResolvedValue(workflowDocument),
-    });
-
-    const result = await findByCode("123");
-    const valueOption =
-      result.phases[0].stages[0].taskGroups[0].tasks[0].valueOptions[0];
-
-    expect(valueOption.comment).toEqual({
-      label: "Explain this outcome",
-      helpText: "You must include an explanation for auditing purposes.",
-      mandatory: true,
-    });
-  });
-
-  it("preserves phase and stage roles and an absent task override", async () => {
-    const workflow = Workflow.createMock();
-    workflow.phases[0].requiredRoles = { allOf: ["ROLE_PHASE"], anyOf: [] };
-    workflow.phases[0].stages[0].requiredRoles = {
-      allOf: ["ROLE_STAGE"],
-      anyOf: [],
-    };
-    workflow.phases[0].stages[0].taskGroups[0].tasks[0].requiredRoles = null;
-    const document = new WorkflowDocument(workflow);
-    db.collection.mockReturnValue({
-      findOne: vi.fn().mockResolvedValue(document),
-    });
-    const result = await findByCode(workflow.code, workflow.version);
-    const position = result.getInitialPosition();
-    const task = result.phases[0].stages[0].taskGroups[0].tasks[0];
-    expect(result.phases[0].requiredRoles).toEqual(
-      workflow.phases[0].requiredRoles,
-    );
-    expect(result.getApplicableRoles(position, task)).toEqual(
-      workflow.phases[0].stages[0].requiredRoles,
-    );
-  });
-
-  it.each(["phase", "stage"])(
-    "normalises incomplete stored %s roles",
-    async (level) => {
-      const document = WorkflowDocument.createMock();
-      const phase = document.phases[0];
-      const stage = phase.stages[0];
-      const target = level === "phase" ? phase : stage;
-      target.requiredRoles = { allOf: ["ROLE_1"] };
-      stage.taskGroups[0].tasks[0].requiredRoles = null;
-      db.collection.mockReturnValue({
-        findOne: vi.fn().mockResolvedValue(document),
-      });
-      const workflow = await findByCode(document.code, document.version);
-      const task = workflow.phases[0].stages[0].taskGroups[0].tasks[0];
-
-      expect(
-        workflow.getApplicableRoles(workflow.getInitialPosition(), task),
-      ).toEqual({
-        allOf: ["ROLE_1"],
-        anyOf: [],
-      });
-    },
-  );
-
-  it("preserves absent phase and stage role fields when loading legacy workflows", async () => {
-    const document = WorkflowDocument.createMock();
-    delete document.phases[0].requiredRoles;
-    delete document.phases[0].stages[0].requiredRoles;
-    db.collection.mockReturnValue({
-      findOne: vi.fn().mockResolvedValue(document),
-    });
-    const workflow = await findByCode(document.code, document.version);
-    expect(workflow.phases[0].requiredRoles).toBeUndefined();
-    expect(workflow.phases[0].stages[0].requiredRoles).toBeUndefined();
-  });
-
-  it("returns null when no workflow is found", async () => {
-    db.collection.mockReturnValue({
-      findOne: vi.fn().mockResolvedValue(null),
-    });
-
-    const result = await findByCode("DOESNT_EXIST");
-
-    expect(result).toEqual(null);
-  });
-});
-
 describe("findByCodeAndVersion", () => {
   it("returns workflow by code and version", async () => {
     const workflowDocument = WorkflowDocument.createMock();
@@ -520,6 +395,23 @@ describe("findStoredVersions", () => {
     expect(find).toHaveBeenCalledWith(
       { code: "woodland", version: { $in: ["2.0.0", "1.2.0"] } },
       { projection: { _id: 0, version: 1 }, maxTimeMS: expect.any(Number) },
+    );
+  });
+});
+
+describe("findWorkflowNames", () => {
+  it("reads only the names of one version", async () => {
+    const doc = { phases: [] };
+    const findOne = vi.fn().mockResolvedValue(doc);
+    db.collection.mockReturnValue({ findOne });
+
+    expect(
+      await findWorkflowNames({ code: "woodland", version: "1.2.0" }),
+    ).toBe(doc);
+    expect(db.collection).toHaveBeenCalledWith("workflows");
+    expect(findOne).toHaveBeenCalledWith(
+      { code: "woodland", version: "1.2.0" },
+      { projection: WORKFLOW_NAMES_PROJECTION, maxTimeMS: expect.any(Number) },
     );
   });
 });

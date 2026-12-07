@@ -1,37 +1,35 @@
 import Boom from "@hapi/boom";
+import { NO_ERROR_KEY } from "../common/buckets/error-key.js";
+import { append, DEAD_LETTER, redrivenEntry } from "./event-history.js";
+import { nextRevision } from "./payload-revision.js";
 
 // Without the counter reset the dead-letter sweep re-kills the row before it is
-// claimed; the history is cleared with it so attempts never exceed maxAttempts.
+// claimed.
 const RESET_ATTEMPTS = 0;
-
-export const DEAD_LETTER = "DEAD_LETTER";
 
 // Wider than DEAD_LETTER on purpose: an operator can change their mind about a
 // purged row right up until it is deleted.
 export const REDRIVABLE_STATUSES = [DEAD_LETTER, "PURGED"];
 
-const redriveRecord = (by, at) => ({
-  at: (at ?? new Date()).toISOString(),
-  by: by ?? null,
-});
-
-// lastError, lastResubmissionDate and lastPurge stay: they record why the row
-// died, and what the admin shows as "Previously purged".
-export const redriveUpdate = (resubmittedStatus, { by, at } = {}) => ({
-  $set: {
-    status: resubmittedStatus,
-    retryable: true,
-    completionAttempts: RESET_ATTEMPTS,
-    attemptHistory: [],
-    lastRedrive: redriveRecord(by, at),
-    expireAt: null,
-    claimedBy: null,
-    claimedAt: null,
-    claimExpiresAt: null,
+// lastError stays: it records why the row died. So does the error key of a
+// recorded error; the key of a death with none goes with the death.
+export const redriveUpdate = (resubmittedStatus, { at, by }) => [
+  {
+    $set: {
+      status: resubmittedStatus,
+      completionAttempts: RESET_ATTEMPTS,
+      expireAt: null,
+      claimedBy: null,
+      claimExpiresAt: null,
+      errorKey: {
+        $cond: [{ $eq: ["$errorKey", NO_ERROR_KEY] }, null, "$errorKey"],
+      },
+      // An editor opened before the redrive must not save onto what came of it.
+      payloadRevision: nextRevision,
+      history: append(redrivenEntry({ at, by })),
+    },
   },
-  // An editor opened before the redrive must not save onto what came of it.
-  $inc: { payloadRevision: 1 },
-});
+];
 
 // The blocking status is in the body so the caller needn't re-read the row.
 // The message names the whole set: "not DEAD_LETTER" would lie about a PURGED

@@ -1,5 +1,5 @@
 import { STORED } from "./bucket.js";
-import { readStoredValues, readTimeoutMs } from "./engine.js";
+import { collectionOf, readStoredValues, readTimeoutMs } from "./engine.js";
 import { factsOf } from "./plan.js";
 
 const storedFacts = (bucket) =>
@@ -12,7 +12,12 @@ const readAllStoredValues = async (bucket) =>
     await Promise.all(
       storedFacts(bucket).map(async (name) => [
         name,
-        await readStoredValues(bucket, name, readTimeoutMs()),
+        await readStoredValues(
+          bucket,
+          name,
+          readTimeoutMs(),
+          collectionOf({ bucket }),
+        ),
       ]),
     ),
   );
@@ -20,11 +25,6 @@ const readAllStoredValues = async (bucket) =>
 const toValueList = (values) =>
   values?.map((value) => ({ value, label: String(value) })) ?? null;
 
-const hidesValues = ({ values }) =>
-  Array.isArray(values) && values.some(({ hidden }) => hidden);
-
-// A toggle with nothing to show is not one: it is described only while one
-// of the fact's values is hidden.
 const describeFact =
   (stored) =>
   ([name, fact]) => ({
@@ -32,7 +32,8 @@ const describeFact =
     param: fact.param,
     label: fact.label,
     values: fact.values === STORED ? toValueList(stored[name]) : fact.values,
-    toggle: hidesValues(fact) ? fact.toggle : null,
+    // Always null; a GAS on the last release requires the key.
+    toggle: null,
     within: fact.within,
   });
 

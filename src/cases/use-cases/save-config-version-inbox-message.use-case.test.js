@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTraceParent } from "../../common/trace-parent.js";
 import { configVersionUpdated } from "../events/inbound-event-types.js";
-import { Inbox, InboxStatus } from "../models/inbox.js";
+import { Inbox } from "../models/inbox.js";
 import {
   findByMessageId,
   insertOne,
@@ -51,7 +51,6 @@ describe("saveConfigVersionInboxMessageUseCase", () => {
       type: CONFIG_VERSION_UPDATED_EVENT_TYPE,
       source: "CB",
       segregationRef: "woodland",
-      status: InboxStatus.PUBLISHED,
       traceparent: TRACEPARENT,
       eventTime: "2025-09-17T11:00:00.000Z",
     });

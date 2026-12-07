@@ -15,12 +15,9 @@ import {
   redriveById as redriveOutbox,
   updateResubmittedEvents as resubmittedOutbox,
 } from "../cases/repositories/outbox.repository.js";
-import {
-  DEAD_LETTER,
-  REDRIVABLE_STATUSES,
-  redriveConflict,
-} from "./event-redrive.js";
-import { anAttemptHistory } from "../../test/fixtures/attempt-history.js";
+import { DEAD_LETTER, saveUpdate } from "./event-history.js";
+import { REDRIVABLE_STATUSES, redriveConflict } from "./event-redrive.js";
+import { anAttempt } from "../../test/fixtures/event-history.js";
 import { db } from "../common/mongo-client.js";
 
 vi.mock("../common/mongo-client.js");
@@ -73,8 +70,65 @@ const applyInc = (doc, increments) => {
   return result;
 };
 
+const EXPRESSIONS = {
+  $literal: (_, value) => value,
+  $eq: (doc, [a, b]) => evaluate(doc, a) === evaluate(doc, b),
+  $cond: (doc, [test, then, otherwise]) =>
+    evaluate(doc, evaluate(doc, test) ? then : otherwise),
+  $switch: (doc, { branches }) =>
+    evaluate(doc, branches.find((branch) => evaluate(doc, branch.case)).then),
+  $isArray: (doc, value) => Array.isArray(evaluate(doc, value)),
+  $isNumber: (doc, value) => typeof evaluate(doc, value) === "number",
+  $type: (doc, value) =>
+    evaluate(doc, value) === undefined ? "missing" : "other",
+  $concatArrays: (doc, arrays) =>
+    arrays.flatMap((array) => evaluate(doc, array)),
+  $add: (doc, values) =>
+    values.reduce((sum, value) => sum + evaluate(doc, value), 0),
+};
+
+const isFieldPath = (expression) =>
+  typeof expression === "string" && expression.startsWith("$");
+
+const operatorOf = (expression) =>
+  Object.keys(expression ?? {}).find((key) => key in EXPRESSIONS);
+
+// The few aggregation expressions an update pipeline here uses.
+const evaluate = (doc, expression) => {
+  if (isFieldPath(expression)) {
+    return doc[expression.slice(1)];
+  }
+
+  if (Array.isArray(expression)) {
+    return expression.map((element) => evaluate(doc, element));
+  }
+
+  const operator = operatorOf(expression);
+
+  return operator
+    ? EXPRESSIONS[operator](doc, expression[operator])
+    : expression;
+};
+
+const applyStage = (doc, { $set }) => ({
+  ...doc,
+  ...Object.fromEntries(
+    Object.entries($set).map(([key, value]) => [key, evaluate(doc, value)]),
+  ),
+});
+
+const applyPush = (doc, push) =>
+  push
+    ? { ...doc, history: [...(doc.history ?? []), ...push.history.$each] }
+    : doc;
+
 const applyUpdate = (doc, update) =>
-  applyInc({ ...doc, ...(update.$set ?? {}) }, update.$inc);
+  Array.isArray(update)
+    ? update.reduce(applyStage, doc)
+    : applyPush(
+        applyInc({ ...doc, ...update.$set }, update.$inc),
+        update.$push,
+      );
 
 const capture = async (method, run, resolved = null) => {
   const spy = vi.fn().mockResolvedValue(resolved);
@@ -89,22 +143,19 @@ const aDeadLetter = () => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   segregationRef: SEGREGATION_REF,
 });
 
 const aDeadLetterWithHistory = () => ({
   ...aDeadLetter(),
-  attemptHistory: anAttemptHistory({
-    length: MAX_RETRIES,
-    message: "before the redrive",
-  }),
-  lastError: {
-    name: "TypeError",
-    message: "before the redrive",
-    at: "2026-06-16T10:04:00.000Z",
-  },
+  history: [
+    ...Array.from({ length: MAX_RETRIES }, () =>
+      anAttempt("before the redrive"),
+    ),
+    { kind: "dead-lettered", at: "2026-06-16T10:04:00.000Z" },
+  ],
+  lastError: { name: "TypeError", message: "before the redrive" },
 });
 
 const INBOX_PROPS = {
@@ -120,31 +171,23 @@ const OUTBOX_PROPS = {
 };
 
 const failWithModel = (Model, doc, props) => {
-  const model = Model.fromDocument({
-    ...props,
-    ...doc,
-    attemptHistory: doc.attemptHistory ?? [],
-  });
+  const model = Model.fromDocument({ ...props, ...doc });
 
   model.markAsFailed(new Error("boom"));
 
-  const next = model.toDocument();
-
-  return {
-    ...doc,
-    status: next.status,
-    completionAttempts: next.completionAttempts,
-    attemptHistory: next.attemptHistory,
-    claimedBy: null,
-    claimedAt: null,
-    claimExpiresAt: null,
-  };
+  return applyUpdate(doc, saveUpdate(model.save));
 };
+
+// The attempts of the life the newest redrive opened.
+const attemptsSinceRedrive = ({ history }) =>
+  history
+    .slice(history.findLastIndex(({ kind }) => kind === "redriven") + 1)
+    .filter(({ kind }) => kind === "attempt");
 
 const BOXES = [
   {
     name: "inbox",
-    redrive: () => redriveInbox(ID),
+    redrive: () => redriveInbox(ID, { by: "ada" }),
     claim: () => claimInbox("claim-token", SEGREGATION_REF, 1),
     resubmitted: resubmittedInbox,
     failed: failedInbox,
@@ -153,7 +196,7 @@ const BOXES = [
   },
   {
     name: "outbox",
-    redrive: () => redriveOutbox(ID),
+    redrive: () => redriveOutbox(ID, { by: "ada" }),
     claim: () => claimOutbox("claim-token", SEGREGATION_REF),
     resubmitted: resubmittedOutbox,
     failed: failedOutbox,
@@ -199,23 +242,6 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
     ).toBe(true);
   });
 
-  // The purge is undone; the record of it is not.
-  it("keeps lastPurge, so a redriven row still knows it was purged", () => {
-    const lastPurge = {
-      at: "2026-06-16T11:00:00.000Z",
-      by: "ada",
-      reasonCode: "BROKEN_PAYLOAD",
-      note: null,
-    };
-    const redriven = applyUpdate(
-      { ...aDeadLetter(), status: "PURGED", lastPurge },
-      redriveDoc,
-    );
-
-    expect(redriveDoc.$set).not.toHaveProperty("lastPurge");
-    expect(redriven.lastPurge).toEqual(lastPurge);
-  });
-
   it("leaves the row RESUBMITTED with its attempts reset to 0", () => {
     const redriven = applyUpdate(aDeadLetter(), redriveDoc);
 
@@ -223,20 +249,10 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
     expect(redriven.completionAttempts).toBe(0);
   });
 
-  it("makes a row dead-lettered as permanent retryable again", () => {
-    const redriven = applyUpdate(
-      { ...aDeadLetter(), retryable: false },
-      redriveDoc,
-    );
-
-    expect(redriven.retryable).toBe(true);
-  });
-
   it("releases any claim", () => {
     const redriven = applyUpdate(aDeadLetter(), redriveDoc);
 
     expect(redriven.claimedBy).toBeNull();
-    expect(redriven.claimedAt).toBeNull();
     expect(redriven.claimExpiresAt).toBeNull();
   });
 
@@ -246,18 +262,28 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
       redriveDoc,
     );
 
-    expect(redriveDoc.$set.expireAt).toBeNull();
+    expect(redriveDoc[0].$set.expireAt).toBeNull();
     expect(redriven.expireAt).toBeNull();
   });
 
-  it("clears the attempt history along with the counter", () => {
-    const redriven = applyUpdate(aDeadLetterWithHistory(), redriveDoc);
+  it("appends to the history, keeping the attempts before it", () => {
+    const row = aDeadLetterWithHistory();
+    const redriven = applyUpdate(row, redriveDoc);
 
     expect(redriven.completionAttempts).toBe(0);
-    expect(redriven.attemptHistory).toEqual([]);
+    expect(redriven.history).toEqual([
+      ...row.history,
+      { kind: "redriven", at: expect.any(String), by: "ada" },
+    ]);
   });
 
-  it("starts the history again with the first failure after a redrive", () => {
+  it("starts the history of a row that has none", () => {
+    expect(applyUpdate(aDeadLetter(), redriveDoc).history).toEqual([
+      { kind: "redriven", at: expect.any(String), by: "ada" },
+    ]);
+  });
+
+  it("counts the first failure after a redrive as one attempt since it", () => {
     const redriven = applyUpdate(
       applyUpdate(aDeadLetterWithHistory(), redriveDoc),
       resubmittedUpdate,
@@ -266,23 +292,14 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
     const failed = box.fail(redriven);
 
     expect(failed.completionAttempts).toBe(1);
-    expect(failed.attemptHistory).toHaveLength(1);
-    expect(failed.attemptHistory[0].message).toBe("boom");
+    expect(attemptsSinceRedrive(failed)).toMatchObject([{ message: "boom" }]);
   });
 
-  it("keeps lastError and lastResubmissionDate - the record of why it died", () => {
-    const lastError = { name: "TypeError", message: "boom", at: null };
-    const redriven = applyUpdate(
-      {
-        ...aDeadLetter(),
-        lastError,
-        lastResubmissionDate: "2026-06-16T10:00:00.000Z",
-      },
-      redriveDoc,
-    );
+  it("keeps lastError - the record of why it died", () => {
+    const lastError = { name: "TypeError", message: "boom" };
+    const redriven = applyUpdate({ ...aDeadLetter(), lastError }, redriveDoc);
 
     expect(redriven.lastError).toEqual(lastError);
-    expect(redriven.lastResubmissionDate).toBe("2026-06-16T10:00:00.000Z");
   });
 
   it("survives the next poll tick and is claimable", () => {
@@ -299,9 +316,9 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
   });
 
   it("would be unclaimable if the redrive left completionAttempts alone", () => {
-    const withoutReset = {
-      $set: { ...redriveDoc.$set, completionAttempts: MAX_RETRIES },
-    };
+    const withoutReset = [
+      { $set: { ...redriveDoc[0].$set, completionAttempts: MAX_RETRIES } },
+    ];
     const redriven = applyUpdate(aDeadLetter(), withoutReset);
     const published = applyUpdate(redriven, resubmittedUpdate);
 
@@ -310,78 +327,35 @@ describe.each(BOXES)("redrive invariants ($name)", (box) => {
     expect(matchesFilter(published, claimFilter)).toBe(false);
   });
 
-  it("gives a redriven row the same number of fresh attempts as a new one, and the counter and the history agree", () => {
-    let doc = applyUpdate(
-      applyUpdate(aDeadLetter(), redriveDoc),
-      resubmittedUpdate,
-    );
-    let attempts = 0;
+  it.each([
+    ["no history", aDeadLetter],
+    ["a history", aDeadLetterWithHistory],
+  ])(
+    "gives a redriven row with %s the same number of fresh attempts as a new one, and the counter and the history agree",
+    (_, aRow) => {
+      let doc = applyUpdate(applyUpdate(aRow(), redriveDoc), resubmittedUpdate);
+      let attempts = 0;
 
-    while (matchesFilter(doc, claimFilter) && attempts < 100) {
-      attempts += 1;
+      while (matchesFilter(doc, claimFilter) && attempts < 100) {
+        attempts += 1;
 
-      doc = box.fail(doc);
+        doc = box.fail(doc);
 
-      expect(matchesFilter(doc, failedFilter)).toBe(true);
-      doc = applyUpdate(doc, failedUpdate);
-      doc = applyUpdate(doc, resubmittedUpdate);
+        expect(matchesFilter(doc, failedFilter)).toBe(true);
+        doc = applyUpdate(doc, failedUpdate);
+        doc = applyUpdate(doc, resubmittedUpdate);
 
-      if (matchesFilter(doc, deadFilter)) {
-        doc = { ...doc, status: "DEAD_LETTER" };
+        if (matchesFilter(doc, deadFilter)) {
+          doc = { ...doc, status: "DEAD_LETTER" };
+        }
       }
-    }
 
-    expect(attempts).toBe(MAX_RETRIES);
-    expect(doc.status).toBe("DEAD_LETTER");
-    expect(doc.completionAttempts).toBe(MAX_RETRIES);
-    expect(doc.attemptHistory).toHaveLength(MAX_RETRIES);
-  });
-
-  it("redrives a row that already has a history into one that agrees with its counter", () => {
-    let doc = applyUpdate(
-      applyUpdate(aDeadLetterWithHistory(), redriveDoc),
-      resubmittedUpdate,
-    );
-    let attempts = 0;
-
-    while (matchesFilter(doc, claimFilter) && attempts < 100) {
-      attempts += 1;
-
-      doc = applyUpdate(
-        applyUpdate(box.fail(doc), failedUpdate),
-        resubmittedUpdate,
-      );
-
-      if (matchesFilter(doc, deadFilter)) {
-        doc = { ...doc, status: "DEAD_LETTER" };
-      }
-    }
-
-    expect(attempts).toBe(MAX_RETRIES);
-    expect(doc.status).toBe("DEAD_LETTER");
-    expect(doc.completionAttempts).toBe(MAX_RETRIES);
-    expect(doc.attemptHistory).toHaveLength(MAX_RETRIES);
-    expect(doc.attemptHistory.map((entry) => entry.message)).not.toContain(
-      "before the redrive",
-    );
-  });
-
-  it("would carry the old history past the counter if the redrive kept it", () => {
-    const withoutClear = Object.fromEntries(
-      Object.entries(redriveDoc.$set).filter(
-        ([key]) => key !== "attemptHistory",
-      ),
-    );
-    const redriven = applyUpdate(
-      applyUpdate(aDeadLetterWithHistory(), { $set: withoutClear }),
-      resubmittedUpdate,
-    );
-
-    const failed = box.fail(redriven);
-
-    expect(failed.completionAttempts).toBe(1);
-    expect(failed.attemptHistory).toHaveLength(MAX_RETRIES + 1);
-  });
+      expect(attempts).toBe(MAX_RETRIES);
+      expect(doc.status).toBe("DEAD_LETTER");
+      expect(doc.completionAttempts).toBe(MAX_RETRIES);
+      expect(attemptsSinceRedrive(doc)).toHaveLength(MAX_RETRIES);
+    },
+  );
 });
 
 describe("redrivable statuses", () => {

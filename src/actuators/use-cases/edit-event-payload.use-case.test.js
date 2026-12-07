@@ -70,7 +70,7 @@ describe("editEventPayloadUseCase", () => {
     expect(findEditableById).toHaveBeenCalledWith(ID, SESSION);
   });
 
-  it("writes the fenced update with the edit and the stored original", async () => {
+  it("writes the fenced update with the edit", async () => {
     findEditableById.mockResolvedValue({ ...A_ROW, payloadRevision: 2 });
 
     await editEventPayloadUseCase(aCommand({ revision: 2 }));
@@ -80,24 +80,8 @@ describe("editEventPayloadUseCase", () => {
       by: "ada",
       note: NOTE,
       revision: 2,
-      original: STORED,
       session: SESSION,
     });
-  });
-
-  it("keeps no original once the row has been edited", async () => {
-    findEditableById.mockResolvedValue({
-      ...A_ROW,
-      payloadRevision: 2,
-      lastEdit: { at: "t", by: "ada", note: "n" },
-    });
-
-    await editEventPayloadUseCase(aCommand({ revision: 2 }));
-
-    expect(editPayloadById).toHaveBeenCalledWith(
-      ID,
-      expect.objectContaining({ original: undefined }),
-    );
   });
 
   it("reads the row once on the happy path", async () => {

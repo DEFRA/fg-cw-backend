@@ -1,10 +1,12 @@
-import { ObjectId } from "mongodb";
+import { BSON, ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findSeriesMembers,
   findStoredCase,
+  findStoredCaseDocument,
 } from "../../cases/repositories/case.repository.js";
 import { findByCaseRef } from "../../cases/repositories/case-series.repository.js";
+import { findWorkflowNames } from "../../cases/repositories/workflow.repository.js";
 import { auditStatus } from "../../common/audit-constants.js";
 import { logger } from "../../common/logger.js";
 import { withTransaction } from "../../common/with-transaction.js";
@@ -18,6 +20,7 @@ import { CASE_READER_CLIENT } from "../../common/require-case-reader.js";
 
 vi.mock("../../cases/repositories/case.repository.js");
 vi.mock("../../cases/repositories/case-series.repository.js");
+vi.mock("../../cases/repositories/workflow.repository.js");
 vi.mock("../../common/with-transaction.js");
 vi.mock("../../common/write-audit-event.js");
 vi.mock("../../common/logger.js", () => ({
@@ -51,6 +54,11 @@ const SUMMARY = {
   createdAt: "2026-06-16T10:00:00.000Z",
   originalConfigVersion: "1.0.0",
   currentConfigVersion: "1.2.0",
+  names: {
+    phases: [{ code: "PRE_AWARD", name: "Pre-award" }],
+    stage: "Review",
+    status: "New",
+  },
   series: {
     latestRef: "ref-2",
     refs: ["ref-1", "ref-2"],
@@ -80,7 +88,24 @@ const run = (include) =>
     caller: CASE_READER_CLIENT,
   });
 
+const WORKFLOW_NAMES = {
+  phases: [
+    {
+      code: "PRE_AWARD",
+      name: "Pre-award",
+      stages: [
+        {
+          code: "REVIEW",
+          name: "Review",
+          statuses: [{ code: "NEW", name: "New" }],
+        },
+      ],
+    },
+  ],
+};
+
 beforeEach(() => {
+  findWorkflowNames.mockResolvedValue(WORKFLOW_NAMES);
   withTransaction.mockImplementation((write) => write("the-session"));
   writeAuditEvent.mockResolvedValue(undefined);
   findStoredCase.mockResolvedValue(aStoredCase());
@@ -107,10 +132,11 @@ beforeEach(() => {
 describe("viewCaseDataUseCase", () => {
   it("answers the summary and stored size with no include", async () => {
     expect(await run()).toEqual({ case: SUMMARY, storedBytes: 3600 });
-    expect(findStoredCase).toHaveBeenCalledWith(
-      { workflowCode: "frps", caseRef: "ref-2" },
-      undefined,
-    );
+    expect(findStoredCase).toHaveBeenCalledWith({
+      workflowCode: "frps",
+      caseRef: "ref-2",
+    });
+    expect(findStoredCaseDocument).not.toHaveBeenCalled();
     expect(findByCaseRef).toHaveBeenCalledWith({
       ref: "ref-2",
       workflowCode: "frps",
@@ -119,6 +145,30 @@ describe("viewCaseDataUseCase", () => {
       workflowCode: "frps",
       caseRefs: ["ref-1", "ref-2"],
     });
+  });
+
+  it("names the position from the version the case is on now", async () => {
+    await run();
+
+    expect(findWorkflowNames).toHaveBeenCalledWith({
+      code: "frps",
+      version: "1.2.0",
+    });
+  });
+
+  it("answers null names when the case's version is not stored", async () => {
+    findWorkflowNames.mockResolvedValue(null);
+
+    expect((await run()).case.names).toBeNull();
+  });
+
+  it("answers null names, reading none, for a case with no version", async () => {
+    findStoredCase.mockResolvedValue(
+      aStoredCase({ originalConfigVersion: null, currentConfigVersion: null }),
+    );
+
+    expect((await run()).case.names).toBeNull();
+    expect(findWorkflowNames).not.toHaveBeenCalled();
   });
 
   it("keeps a member whose case is missing in its place, with null facts", async () => {
@@ -158,19 +208,46 @@ describe("viewCaseDataUseCase", () => {
     expect(findSeriesMembers).not.toHaveBeenCalled();
   });
 
-  it("adds the stored document, with no computed field in it", async () => {
-    const payload = { answers: { anything: [1, { deep: "x" }] } };
-    findStoredCase.mockResolvedValue(aStoredCase({ payload }));
+  it("adds the stored document as base64 of its bytes, sized by that read", async () => {
+    const bytes = BSON.serialize({ _id: ID, caseRef: "ref-2" });
+    findStoredCaseDocument.mockResolvedValue({
+      storedBytes: 3700,
+      document: bytes.toString("base64"),
+    });
 
     const result = await run("document");
 
-    expect(findStoredCase).toHaveBeenCalledWith(
-      { workflowCode: "frps", caseRef: "ref-2" },
-      "document",
-    );
-    expect(result.document).not.toHaveProperty("storedBytes");
-    expect(result.document.payload).toEqual(payload);
-    expect(result.storedBytes).toBe(3600);
+    expect(findStoredCaseDocument).toHaveBeenCalledWith({
+      workflowCode: "frps",
+      caseRef: "ref-2",
+    });
+    expect(result).toEqual({
+      case: SUMMARY,
+      storedBytes: 3700,
+      document: bytes.toString("base64"),
+    });
+    expect(logger.info).toHaveBeenCalledWith("Read case document: 3700 bytes");
+  });
+
+  it("answers a null document, and the summary, past the cap", async () => {
+    findStoredCaseDocument.mockResolvedValue({
+      storedBytes: 2 * 1024 * 1024,
+      document: null,
+    });
+
+    expect(await run("document")).toEqual({
+      case: SUMMARY,
+      storedBytes: 2 * 1024 * 1024,
+      document: null,
+    });
+  });
+
+  it("answers 404 when the document read finds no case", async () => {
+    findStoredCaseDocument.mockResolvedValue(null);
+
+    await expect(run("document")).rejects.toMatchObject({
+      output: { statusCode: 404, payload: { reason: "CASE_NOT_FOUND" } },
+    });
   });
 
   it("answers a null series when the case is in none", async () => {
@@ -207,6 +284,11 @@ describe("viewCaseDataUseCase", () => {
   });
 
   it("commits one VIEW_CASE_DATA row before answering", async () => {
+    findStoredCaseDocument.mockResolvedValue({
+      storedBytes: 3600,
+      document: null,
+    });
+
     await run("document");
 
     expect(writeAuditEvent).toHaveBeenCalledTimes(1);

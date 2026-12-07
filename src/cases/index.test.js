@@ -2,6 +2,10 @@ import hapi from "@hapi/hapi";
 import { up } from "migrate-mongo";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearBuckets, listBuckets } from "../common/buckets/registry.js";
+import {
+  clearExploreSources,
+  listExploreSources,
+} from "../common/explore-sources/registry.js";
 import { logger } from "../common/logger.js";
 import { db, mongoClient } from "../common/mongo-client.js";
 import { DeadLetterGauge } from "../events/dead-letter-gauge.js";
@@ -18,6 +22,7 @@ vi.mock("../common/logger.js", () => ({
   logger: {
     info: vi.fn(),
     trace: vi.fn(),
+    error: vi.fn(),
   },
 }));
 vi.mock("../common/mongo-client.js");
@@ -32,6 +37,11 @@ describe("cases", () => {
     server = hapi.server();
     up.mockResolvedValue([]);
     clearBuckets();
+    clearExploreSources();
+    createNewCaseSubscriber.start.mockResolvedValue();
+    createUpdateStatusAgreementConsumer.start.mockResolvedValue();
+    OutboxSubscriber.prototype.start = vi.fn().mockResolvedValue();
+    InboxSubscriber.prototype.start = vi.fn();
   });
 
   it("runs migrations on startup", async () => {
@@ -77,8 +87,27 @@ describe("cases", () => {
     ]);
   });
 
+  it("registers its Explore sources once the migrations have run", async () => {
+    const registeredDuringMigrations = [];
+    up.mockImplementation(async () => {
+      registeredDuringMigrations.push(...listExploreSources());
+
+      return [];
+    });
+
+    await server.register(cases);
+    await server.initialize();
+
+    expect(registeredDuringMigrations).toEqual([]);
+    expect(listExploreSources().map(({ name }) => name)).toEqual([
+      "cases",
+      "workflows",
+      "events",
+    ]);
+  });
+
   it("starts subscribers on startup", async () => {
-    const outboxStart = vi.fn();
+    const outboxStart = vi.fn().mockResolvedValue();
     OutboxSubscriber.prototype.start = outboxStart;
     const inboxStart = vi.fn();
     InboxSubscriber.prototype.start = inboxStart;
@@ -92,6 +121,23 @@ describe("cases", () => {
     expect(createUpdateStatusAgreementConsumer.start).toHaveBeenCalled();
     expect(outboxStart).toHaveBeenCalled();
     expect(inboxStart).toHaveBeenCalled();
+  });
+
+  it("logs a subscriber that stops unexpectedly", async () => {
+    const error = new Error("Polling failed");
+    createNewCaseSubscriber.start.mockRejectedValue(error);
+
+    await server.register(cases);
+    await server.initialize();
+
+    server.events.emit("start");
+
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(
+        error,
+        "Create new case subscriber stopped unexpectedly",
+      ),
+    );
   });
 
   it("stops subscribers on shutdown", async () => {
@@ -149,7 +195,7 @@ describe("cases", () => {
       { method: "get", path: "/workflows" },
       { method: "get", path: "/cases/report" },
       { method: "get", path: "/cases/{caseId}" },
-      { method: "get", path: "/workflows/{code}" },
+      { method: "get", path: "/types/{caseType}/cases" },
       {
         method: "get",
         path: "/cases/{caseId}/tabs/{tabId}",

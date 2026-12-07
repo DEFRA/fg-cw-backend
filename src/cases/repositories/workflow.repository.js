@@ -15,7 +15,10 @@ import { WorkflowTaskValueOption } from "../models/workflow-task-value-option.js
 import { WorkflowTask } from "../models/workflow-task.js";
 import { WorkflowTransition } from "../models/workflow-transition.js";
 import { Workflow } from "../models/workflow.js";
-import { storedWorkflowPipeline } from "./workflow/admin-workflow-query.js";
+import {
+  storedWorkflowPipeline,
+  WORKFLOW_NAMES_PROJECTION,
+} from "./workflow/admin-workflow-query.js";
 import { WorkflowDocument } from "./workflow/workflow-document.js";
 
 const collection = "workflows";
@@ -164,7 +167,6 @@ export const save = async (workflow) => {
   }
 };
 
-// eslint-disable-next-line complexity
 export const createWorkflowFilter = (query = {}) => {
   const { codes, $expr } = query;
   const filter = {};
@@ -204,17 +206,6 @@ export const findAllCodes = async (query) => {
   return [...new Set(documents.map((doc) => doc.code))];
 };
 
-// Legacy callers get the 0.0.0 workflow (FGP-1224 rollback contract). Latest
-// version resolution goes through config_versions (numeric major/minor/patch
-// sort), never a string sort on the version field.
-export const findByCode = async (code, version = "0.0.0") => {
-  const workflowDocument = await db
-    .collection(collection)
-    .findOne({ code, version });
-
-  return workflowDocument && toWorkflow(workflowDocument);
-};
-
 export const findByCodeAndVersion = async (code, version) => {
   const doc = await db.collection(collection).findOne({ code, version });
   return doc && toWorkflow(doc);
@@ -230,6 +221,15 @@ export const findStoredWorkflowRow = async (key, include) => {
 
   return doc ?? null;
 };
+
+export const findWorkflowNames = ({ code, version }) =>
+  db.collection(collection).findOne(
+    { code, version },
+    {
+      projection: WORKFLOW_NAMES_PROJECTION,
+      maxTimeMS: actuatorReadMaxTimeMs(),
+    },
+  );
 
 export const findStoredVersions = async (code, versions) => {
   const docs = await db

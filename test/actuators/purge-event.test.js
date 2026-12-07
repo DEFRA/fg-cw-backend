@@ -46,17 +46,10 @@ const aDeadInboxDoc = (overrides = {}) => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   eventTime: "2026-06-16T10:00:00.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   expireAt: null,
-  lastPurge: null,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
+  lastError: { name: "TypeError", message: "boom" },
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-1", time: "2026-06-16T10:00:00.000Z", data: {} },
   ...overrides,
@@ -69,13 +62,10 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   status: "DEAD_LETTER",
   completionAttempts: MAX_RETRIES,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   expireAt: null,
-  lastPurge: null,
   lastError: null,
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-2", type: "cloud.defra.prd.fg-cw-backend.x", data: {} },
   ...overrides,
@@ -109,7 +99,6 @@ const aReason = (overrides = {}) => ({
 const HELD_CLAIM = {
   completionAttempts: 0,
   claimedBy: "purge-test",
-  claimedAt: new Date("2026-06-16T10:00:00.000Z"),
   claimExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
 };
 
@@ -178,13 +167,16 @@ describe("POST /actuators/events/inbox/{id}/purge", () => {
 
     const stored = await inbox.findOne({ _id: doc._id });
 
-    expect(stored.lastPurge).toEqual({
-      at: expect.any(String),
-      by: "donatas",
-      reasonCode: "SENT_IN_ERROR",
-      note: "duplicate of the January load",
-    });
-    expect(isAbout(new Date(stored.lastPurge.at), Date.now())).toBe(true);
+    expect(stored.history).toEqual([
+      {
+        kind: "purged",
+        at: expect.any(String),
+        by: "donatas",
+        reasonCode: "SENT_IN_ERROR",
+        note: "duplicate of the January load",
+      },
+    ]);
+    expect(isAbout(new Date(stored.history[0].at), Date.now())).toBe(true);
   });
 
   it("stores a purge with no note as a null note", async () => {
@@ -192,7 +184,7 @@ describe("POST /actuators/events/inbox/{id}/purge", () => {
 
     await purgeInboxEvent(doc._id.toHexString(), aReason());
 
-    expect((await inbox.findOne({ _id: doc._id })).lastPurge.note).toBeNull();
+    expect((await inbox.findOne({ _id: doc._id })).history[0].note).toBeNull();
   });
 
   it("gives the row a BSON Date deletion deadline one retention period out", async () => {
@@ -313,7 +305,7 @@ describe("the purge fence", () => {
     const stored = await inbox.findOne({ _id: doc._id });
 
     expect(stored.status).toBe("COMPLETED");
-    expect(stored.lastPurge).toBeNull();
+    expect(stored).not.toHaveProperty("history");
     expect(stored.expireAt).toBeNull();
   });
 
@@ -374,9 +366,9 @@ describe("purge validation", () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect((await inbox.findOne({ _id: doc._id })).lastPurge.note).toHaveLength(
-      500,
-    );
+    expect(
+      (await inbox.findOne({ _id: doc._id })).history[0].note,
+    ).toHaveLength(500);
   });
 
   it.each(["BROKEN_PAYLOAD", "SENT_IN_ERROR"])(
@@ -404,7 +396,7 @@ describe("purge validation", () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect((await inbox.findOne({ _id: doc._id })).lastPurge.note).toBeNull();
+    expect((await inbox.findOne({ _id: doc._id })).history[0].note).toBeNull();
   });
 
   it("rejects a purge with no operator - nobody would own the audit event", async () => {
@@ -460,18 +452,22 @@ describe("redrive and purge together", () => {
     expect(res.statusCode).toBe(204);
     expect(redriven.status).not.toBe("PURGED");
     expect(redriven.expireAt).toBeNull();
-    expect(redriven.lastPurge).toEqual(purged.lastPurge);
+    expect(redriven.history.slice(0, 2)).toEqual([
+      ...purged.history,
+      { kind: "redriven", at: expect.any(String), by: null },
+    ]);
   });
 
   // The state a row reaches after a purge, a redrive and another death.
-  it("replaces the whole record on a second purge", async () => {
+  it("keeps the first purge beside a second", async () => {
     const first = {
+      kind: "purged",
       at: "2026-06-16T11:00:00.000Z",
       by: "ada",
       reasonCode: "OTHER",
       note: "the first decision",
     };
-    const doc = await aStoredInbox({ lastPurge: first });
+    const doc = await aStoredInbox({ history: [first] });
 
     await purgeInboxEvent(doc._id.toHexString(), {
       by: "donatas",
@@ -480,13 +476,16 @@ describe("redrive and purge together", () => {
 
     const stored = await inbox.findOne({ _id: doc._id });
 
-    expect(stored.lastPurge).toEqual({
-      at: expect.any(String),
-      by: "donatas",
-      reasonCode: "SENT_IN_ERROR",
-      note: null,
-    });
-    expect(stored.lastPurge.at).not.toBe(first.at);
+    expect(stored.history).toEqual([
+      first,
+      {
+        kind: "purged",
+        at: expect.any(String),
+        by: "donatas",
+        reasonCode: "SENT_IN_ERROR",
+        note: null,
+      },
+    ]);
   });
 
   it("tells a redrive of a non-redrivable row which statuses are", async () => {
@@ -504,7 +503,7 @@ describe("redrive and purge together", () => {
 });
 
 describe("the detail response", () => {
-  it("offers a deletion date on a DEAD_LETTER row and no purge record", async () => {
+  it("offers a deletion date on a DEAD_LETTER row and no history", async () => {
     const doc = await aStoredInbox();
 
     const { payload } = await getInboxEvent(doc._id.toHexString());
@@ -512,7 +511,7 @@ describe("the detail response", () => {
     expect(
       isAbout(new Date(payload.purgeDeletionDate), retentionFromNow()),
     ).toBe(true);
-    expect(payload.lastPurge).toBeNull();
+    expect(payload.history).toEqual([]);
     expect(payload.expireAt).toBeNull();
   });
 
@@ -531,12 +530,15 @@ describe("the detail response", () => {
 
     expect(payload.status).toBe("PURGED");
     expect(payload.purgeDeletionDate).toBeNull();
-    expect(payload.lastPurge).toEqual({
-      at: expect.any(String),
-      by: "donatas",
-      reasonCode: "BROKEN_PAYLOAD",
-      note: "no caseRef",
-    });
+    expect(payload.history).toEqual([
+      {
+        kind: "purged",
+        at: expect.any(String),
+        by: "donatas",
+        reasonCode: "BROKEN_PAYLOAD",
+        note: "no caseRef",
+      },
+    ]);
     expect(isAbout(new Date(payload.expireAt), retentionFromNow())).toBe(true);
   });
 
@@ -573,8 +575,13 @@ describe("POST /actuators/events/outbox/{id}/purge", () => {
     expect(res.statusCode).toBe(204);
     expect(payload).toHaveLength(0);
     expect(stored.status).toBe("PURGED");
-    expect(stored.lastPurge.reasonCode).toBe("OTHER");
-    expect(stored.lastPurge.note).toBe("published by hand instead");
+    expect(stored.history).toMatchObject([
+      {
+        kind: "purged",
+        reasonCode: "OTHER",
+        note: "published by hand instead",
+      },
+    ]);
     expect(isAbout(stored.expireAt, retentionFromNow())).toBe(true);
   });
 

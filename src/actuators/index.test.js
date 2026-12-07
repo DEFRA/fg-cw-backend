@@ -39,7 +39,7 @@ const registeredServer = async () => {
 };
 
 describe("actuators", () => {
-  it("registers the bucket, event, case, workflow version and client routes", async () => {
+  it("registers the bucket, dead letter, event, case, workflow version and client routes", async () => {
     const server = await registeredServer();
 
     const actuatorPaths = server
@@ -60,14 +60,19 @@ describe("actuators", () => {
       "/actuators/clients/{clientId}/tokens/{tokenId}/expiry",
       "/actuators/clients/{clientId}/tokens/{tokenId}/revoke",
       "/actuators/clients/{clientId}/tokens/{tokenId}/rotate",
+      "/actuators/dead-letters",
       "/actuators/events/inbox/{id}",
       "/actuators/events/inbox/{id}/payload",
       "/actuators/events/inbox/{id}/purge",
       "/actuators/events/inbox/{id}/redrive",
+      "/actuators/events/inbox/{id}/status",
       "/actuators/events/outbox/{id}",
       "/actuators/events/outbox/{id}/payload",
       "/actuators/events/outbox/{id}/purge",
       "/actuators/events/outbox/{id}/redrive",
+      "/actuators/events/outbox/{id}/status",
+      "/actuators/explore/query",
+      "/actuators/explore/sources",
       "/actuators/timeline",
       "/actuators/workflows/{code}/versions",
       "/actuators/workflows/{code}/versions/{version}",

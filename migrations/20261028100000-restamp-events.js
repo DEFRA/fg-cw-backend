@@ -5,8 +5,8 @@ import {
   caseUpdateSupplementaryData,
   configVersionUpdated,
 } from "../src/cases/events/inbound-event-types.js";
+import { toErrorKey } from "../src/common/buckets/error-key.js";
 import { logger } from "../src/common/logger.js";
-import { withErrorKey } from "../src/events/last-error.js";
 import {
   backfillInboxStamps,
   backfillOutboxStamps,
@@ -93,7 +93,7 @@ const errorKeyWrites = ({ _id, lastError, errorKey }) =>
     ? [
         updateOne(
           { _id, lastError, errorKey: null },
-          { $set: { errorKey: withErrorKey(lastError).errorKey } },
+          { $set: { errorKey: toErrorKey(lastError) } },
         ),
       ]
     : [];
