@@ -2,7 +2,11 @@ import { MongoClient } from "mongodb";
 import { env } from "node:process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { caseData1, caseData2 } from "../fixtures/case.js";
-import { changeUserAppRoles, createAdminUser } from "../helpers/users.js";
+import {
+  changeUserAppRoles,
+  createAdminUser,
+  createUser,
+} from "../helpers/users.js";
 import { createWorkflow } from "../helpers/workflows.js";
 import { wreck } from "../helpers/wreck.js";
 
@@ -105,5 +109,99 @@ describe("GET /types/{caseType}/cases", () => {
     expect(response.res.statusCode).toBe(200);
     expect(response.payload.data.cases).toHaveLength(0);
     expect(response.payload.data.pagination.totalCount).toBe(0);
+  });
+
+  describe("filtered by assignedUserId", () => {
+    const seedCase = (caseRef, workflowCode, assignedUserId, minute) => ({
+      ...caseData1,
+      caseRef,
+      workflowCode,
+      assignedUserId,
+      createdAt: new Date(Date.UTC(2025, 0, 1, 0, minute)),
+    });
+
+    let otherUser;
+
+    beforeEach(async () => {
+      otherUser = await createUser({
+        idpId: "22222222-3333-4444-5555-666666666666",
+        name: "Other Caseworker",
+        email: "other.caseworker@example.com",
+      });
+
+      await createWorkflow({ code: "WF-A" });
+      await createWorkflow({ code: "WF-B" });
+    });
+
+    it("returns only that user's cases for the requested case type", async () => {
+      await cases.insertMany([
+        seedCase("MINE-A-1", "WF-A", admin.id, 1),
+        seedCase("MINE-A-2", "WF-A", admin.id, 2),
+        seedCase("MINE-B", "WF-B", admin.id, 3),
+        seedCase("OTHER-USERS-A", "WF-A", otherUser.id, 4),
+        seedCase("UNASSIGNED-A", "WF-A", null, 5),
+      ]);
+
+      const now = new Date().toISOString();
+
+      await caseSeries.insertMany(
+        ["MINE-A-1", "MINE-A-2"].map((caseRef) => ({
+          caseRefs: [caseRef],
+          workflowCode: "WF-A",
+          latestCaseRef: caseRef,
+          latestCaseId: caseRef.toLowerCase(),
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+
+      const response = await wreck.get(
+        `/types/WF-A/cases?assignedUserId=${admin.id}`,
+      );
+
+      expect(response.res.statusCode).toBe(200);
+      expect(
+        response.payload.data.cases.map(
+          ({ caseRef, assignedUser, currentStatus }) => ({
+            caseRef,
+            assignedUser,
+            degraded: currentStatus === "Unknown",
+          }),
+        ),
+      ).toEqual([
+        {
+          caseRef: "MINE-A-2",
+          assignedUser: { id: admin.id, name: admin.name },
+          degraded: false,
+        },
+        {
+          caseRef: "MINE-A-1",
+          assignedUser: { id: admin.id, name: admin.name },
+          degraded: false,
+        },
+      ]);
+      expect(response.payload.data.pagination.totalCount).toBe(2);
+    });
+
+    it("returns an empty list when the user has no cases of that type", async () => {
+      await cases.insertMany([
+        seedCase("MINE-B", "WF-B", admin.id, 1),
+        seedCase("OTHER-USERS-A", "WF-A", otherUser.id, 2),
+      ]);
+
+      const response = await wreck.get(
+        `/types/WF-A/cases?assignedUserId=${admin.id}`,
+      );
+
+      expect(response.res.statusCode).toBe(200);
+      expect(response.payload.data.cases).toEqual([]);
+      expect(response.payload.data.pagination.totalCount).toBe(0);
+    });
+
+    it("rejects a malformed assignedUserId", async () => {
+      await expect(
+        wreck.get("/types/WF-A/cases?assignedUserId=not-an-id"),
+      ).rejects.toMatchObject({ output: { statusCode: 400 } });
+    });
   });
 });
