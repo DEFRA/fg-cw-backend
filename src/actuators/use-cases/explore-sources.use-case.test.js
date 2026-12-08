@@ -11,8 +11,9 @@ import {
   clearExploreSources,
   registerExploreSource,
 } from "../../common/explore-sources/registry.js";
-import { sourcesSchema } from "../../common/explore/query-schema.js";
 import { eventsSource } from "../../events/explore/events.source.js";
+import { engine } from "../explore/engine.js";
+import { exploreSourcesResponseSchema } from "../schemas/explore-sources-response.schema.js";
 import { exploreSourcesUseCase } from "./explore-sources.use-case.js";
 
 vi.mock("../../common/buckets/engine.js", async (importOriginal) => ({
@@ -34,7 +35,8 @@ describe("exploreSourcesUseCase", () => {
   it("answers within its schema, each source's paths and no answer list", async () => {
     const answer = await exploreSourcesUseCase();
 
-    expect(sourcesSchema.validate(answer).error).toBeUndefined();
+    expect(exploreSourcesResponseSchema.validate(answer).error).toBeUndefined();
+    expect(answer.engine).toBe(engine);
     expect(answer.sources.map(({ name }) => name)).toEqual([
       "cases",
       "workflows",

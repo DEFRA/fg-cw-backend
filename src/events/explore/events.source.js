@@ -7,7 +7,7 @@ import {
 
 export const eventsSource = {
   name: "events",
-  label: "Events, in both services",
+  label: "Events, in Caseworking",
   service: "CW",
   size: "big",
   noun: { one: "event", many: "events" },

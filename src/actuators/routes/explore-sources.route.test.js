@@ -8,7 +8,7 @@ vi.mock("../../common/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const SOURCES = { sources: [] };
+const SOURCES = { engine: "a".repeat(64), sources: [] };
 
 const get = async () =>
   (await serverFor(exploreSourcesRoute)).inject({
@@ -37,6 +37,12 @@ describe("exploreSourcesRoute", () => {
 
   it("answers 500 rather than a sources answer off its schema", async () => {
     exploreSourcesUseCase.mockResolvedValue({});
+
+    expect((await get()).statusCode).toBe(500);
+  });
+
+  it("answers 500 rather than a sources answer without its engine", async () => {
+    exploreSourcesUseCase.mockResolvedValue({ sources: [] });
 
     expect((await get()).statusCode).toBe(500);
   });

@@ -2,6 +2,7 @@ import {
   describeSource,
   knownValuesOf,
 } from "../../common/explore/describe.js";
+import { engine } from "../explore/engine.js";
 import { ownSources } from "../explore/sources.js";
 
 const withValues = async (source) => {
@@ -20,7 +21,8 @@ const withValues = async (source) => {
 
 // Caseworking's sources as GAS checks queries against them: each one's known
 // paths, how each is indexed, and the values each closed path is known to
-// hold.
+// hold, and the engine they run on.
 export const exploreSourcesUseCase = async () => ({
+  engine,
   sources: await Promise.all(ownSources().map(withValues)),
 });
