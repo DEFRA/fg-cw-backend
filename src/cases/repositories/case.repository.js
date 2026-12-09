@@ -4,7 +4,7 @@ import { actuatorReadMaxTimeMs } from "../../common/actuator-read.js";
 import {
   RAW_CAP_BYTES,
   readStoredDocuments,
-} from "../../common/explore/stored-document.js";
+} from "../../common/stored-document.js";
 import { db } from "../../common/mongo-client.js";
 import {
   dateCodec,
