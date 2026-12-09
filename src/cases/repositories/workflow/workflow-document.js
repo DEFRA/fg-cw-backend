@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { createPagesMock } from "../../models/create-pages-mock.js";
+import { CommsDocument } from "./comms-document.js";
 import { EndpointDocument } from "./endpoint-document.js";
 import { PhaseDocument } from "./phase-document.js";
 import { RequiredRolesDocument } from "./required-roles-document.js";
@@ -23,6 +24,11 @@ export class WorkflowDocument {
     // Only include externalActions if it's defined and not null
     if (props.externalActions !== null && props.externalActions !== undefined) {
       this.externalActions = props.externalActions;
+    }
+
+    // Only stored for a workflow that defines comms.
+    if (props.comms !== null && props.comms !== undefined) {
+      this.comms = props.comms.map((comms) => new CommsDocument(comms));
     }
   }
 

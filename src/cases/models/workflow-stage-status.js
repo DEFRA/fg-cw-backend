@@ -1,5 +1,6 @@
 import Joi from "joi";
 import { validateProps } from "../../common/validation.js";
+import { Code } from "../schemas/task.schema.js";
 import { Position } from "./position.js";
 import { WorkflowTransition } from "./workflow-transition.js";
 
@@ -53,6 +54,14 @@ WorkflowStageStatus.definitionSchema = Joi.object({
         action: Joi.object({ code: Joi.string().required() })
           .unknown()
           .allow(null),
+        // The emails to send when a case takes this transition, listed by
+        // their code in the workflow's comms block. Workflow.fromDefinition
+        // checks that each code is defined there.
+        sendComms: Joi.array()
+          .items(Code)
+          .unique()
+          .messages({ "array.unique": '{{#label}} repeats "{{#value}}"' })
+          .optional(),
       }).unknown(),
     )
     .unique("action.code", { ignoreUndefined: true })

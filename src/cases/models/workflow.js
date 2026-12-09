@@ -7,6 +7,7 @@ import { uniqueCodes } from "../schemas/unique-codes.schema.js";
 import { createPagesMock } from "./create-pages-mock.js";
 import { Position } from "./position.js";
 import { RequiredAppRoles } from "./required-app-roles.js";
+import { WorkflowComms } from "./workflow-comms.js";
 import { WorkflowEndpoint } from "./workflow-endpoint.js";
 import { WorkflowExternalAction } from "./workflow-external-action.js";
 import { WorkflowPhase } from "./workflow-phase.js";
@@ -26,6 +27,7 @@ export class Workflow {
     this.templates = props.templates;
     this.externalActions = props.externalActions;
     this.endpoints = props.endpoints;
+    this.comms = props.comms;
   }
 
   // Only a published definition is held to these rules: a stored workflow has
@@ -49,11 +51,13 @@ export class Workflow {
       externalActions: definition.externalActions?.map((action) =>
         WorkflowExternalAction.fromDefinition(action, endpoints),
       ),
+      comms: definition.comms?.map(WorkflowComms.fromDefinition),
     });
 
     workflow.#assertInitialPosition();
     workflow.#assertTransitionTargetsExist();
     workflow.#assertTabActionsExist();
+    workflow.#assertSendCommsExist();
 
     return workflow;
   }
@@ -97,6 +101,7 @@ export class Workflow {
               statusCode: status.code,
             }),
             to: transition.targetPosition,
+            sendComms: transition.sendComms,
           })),
         ),
       ),
@@ -111,6 +116,20 @@ export class Workflow {
     if (missing.length > 0) {
       throw this.#invalid(
         `it has transitions to positions it does not contain: ${missing.join(", ")}`,
+      );
+    }
+  }
+
+  #assertSendCommsExist() {
+    const missing = this.#transitions().flatMap(({ from, to, sendComms }) =>
+      sendComms
+        .filter((code) => !this.findComms(code))
+        .map((code) => `${from} -> ${to} sends "${code}"`),
+    );
+
+    if (missing.length > 0) {
+      throw this.#invalid(
+        `it has transitions that send comms it does not define: ${missing.join(", ")}`,
       );
     }
   }
@@ -280,6 +299,14 @@ export class Workflow {
     return this.endpoints.find((endpoint) => endpoint.code === endpointCode);
   }
 
+  findComms(commsCode) {
+    if (!this.comms) {
+      return null;
+    }
+
+    return this.comms.find((comms) => comms.code === commsCode) ?? null;
+  }
+
   static createMock(props) {
     return new Workflow({
       code: "workflow-code",
@@ -332,4 +359,5 @@ Workflow.definitionSchema = Joi.object({
   phases: uniqueCodes.required(),
   endpoints: uniqueCodes.optional(),
   externalActions: uniqueCodes.allow(null).optional(),
+  comms: uniqueCodes.optional(),
 }).unknown();
