@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { idSchema } from "../../common/schemas/user/id.schema.js";
 import { viewCaseListByTypeUseCase } from "../use-cases/view-case-list-by-type.use-case.js";
 
 export const findCasesByTypeRoute = {
@@ -16,6 +17,7 @@ export const findCasesByTypeRoute = {
       // for pagination (cursor/direction) and sorting. The ticket's out-of-scope
       // items refer to new pagination/sorting/filter designs, not the existing ones.
       query: Joi.object({
+        assignedUserId: idSchema,
         search: Joi.string().allow(""),
         cursor: Joi.string(),
         direction: Joi.string().valid("forward", "backward").default("forward"),

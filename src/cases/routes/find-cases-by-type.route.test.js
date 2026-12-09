@@ -95,6 +95,55 @@ describe("findCasesByTypeRoute", () => {
     expect(statusCode).toEqual(200);
   });
 
+  it("passes assignedUserId through with the case type", async () => {
+    const user = User.createMock({
+      idpRoles: ["FCP.Casework.Admin", "FCP.Casework.ReadWrite"],
+    });
+
+    findCasesUseCase.mockResolvedValue([]);
+
+    const { statusCode } = await server.inject({
+      method: "GET",
+      url: "/types/woodland/cases?assignedUserId=60c72b2f9b1e8d001c8e4f5a",
+      auth: {
+        strategy: "entra",
+        credentials: {
+          user,
+        },
+      },
+    });
+
+    expect(statusCode).toEqual(200);
+    expect(findCasesUseCase).toHaveBeenCalledWith({
+      user,
+      query: {
+        direction: "forward",
+        caseType: "woodland",
+        assignedUserId: "60c72b2f9b1e8d001c8e4f5a",
+      },
+    });
+  });
+
+  it("returns 400 when assignedUserId is malformed", async () => {
+    const user = User.createMock({
+      idpRoles: ["FCP.Casework.Admin", "FCP.Casework.ReadWrite"],
+    });
+
+    const { statusCode } = await server.inject({
+      method: "GET",
+      url: "/types/woodland/cases?assignedUserId=not-an-id",
+      auth: {
+        strategy: "entra",
+        credentials: {
+          user,
+        },
+      },
+    });
+
+    expect(statusCode).toEqual(400);
+    expect(findCasesUseCase).not.toHaveBeenCalled();
+  });
+
   it("returns 404 when caseType path param is missing", async () => {
     const user = User.createMock({
       idpRoles: ["FCP.Casework.Admin", "FCP.Casework.ReadWrite"],
