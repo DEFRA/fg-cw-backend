@@ -356,7 +356,7 @@ describe("Workflow.fromDefinition", () => {
       published.comms[0].notifyTemplateId = "not-a-uuid";
 
       expect(fromDefinition(published)).toThrow(
-        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a valid GUID',
+        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
       );
     });
 

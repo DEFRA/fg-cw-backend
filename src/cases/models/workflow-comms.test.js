@@ -40,6 +40,21 @@ describe("WorkflowComms", () => {
       expect(comms.emailReplyToId).toBeUndefined();
     });
 
+    it("accepts fixed text and paths as personalisation", () => {
+      expect(() =>
+        WorkflowComms.fromDefinition(
+          definition({
+            personalisation: {
+              scheme: "Pigs Might Fly",
+              price: "$5 per pig",
+              caseRef: "$.caseRef",
+              business: "jsonata:$uppercase($.payload.businessName)",
+            },
+          }),
+        ),
+      ).not.toThrow();
+    });
+
     it("accepts JSONata expressions as paths into the case", () => {
       expect(() =>
         WorkflowComms.fromDefinition(
@@ -70,7 +85,22 @@ describe("WorkflowComms", () => {
       [
         "a template id that is not a UUID",
         { notifyTemplateId: "not-a-uuid" },
-        '"notifyTemplateId" must be a valid GUID',
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id separated by colons",
+        { notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id with no separators",
+        { notifyTemplateId: "5f2b8c4e9d1a4c3b8e7f1a2b3c4d5e6f" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id in braces",
+        { notifyTemplateId: "{5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f}" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
       ],
       ["no recipient", { recipient: undefined }, '"recipient" is required'],
       ["no crn", { crn: undefined }, '"crn" is required'],
@@ -86,6 +116,31 @@ describe("WorkflowComms", () => {
         '"crn" must be a path into the case ("$." or "jsonata:")',
       ],
       [
+        "a recipient that is an empty path",
+        { recipient: "$." },
+        '"recipient" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "a recipient that is not a valid JSONata expression",
+        { recipient: "jsonata:(" },
+        '"recipient" must be a valid JSONata expression: Expected ")" before end of expression',
+      ],
+      [
+        "an empty JSONata expression",
+        { sbi: "jsonata:" },
+        '"sbi" must be a valid JSONata expression',
+      ],
+      [
+        "personalisation that is an empty path",
+        { personalisation: { caseRef: "$." } },
+        '"personalisation.caseRef" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "personalisation that is not a valid JSONata expression",
+        { personalisation: { caseRef: "jsonata:(" } },
+        '"personalisation.caseRef" must be a valid JSONata expression',
+      ],
+      [
         "personalisation that is not text",
         { personalisation: { caseRef: 1 } },
         '"personalisation.caseRef" must be a string',
@@ -93,7 +148,12 @@ describe("WorkflowComms", () => {
       [
         "a reply-to id that is not a UUID",
         { emailReplyToId: "noreply" },
-        '"emailReplyToId" must be a valid GUID',
+        '"emailReplyToId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a reply-to id separated by colons",
+        { emailReplyToId: "9a8b7c6d:5e4f:4a3b:9c2d:1e0f9a8b7c6d" },
+        '"emailReplyToId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
       ],
     ])("rejects comms with %s", (_, overrides, reason) => {
       expect(() => WorkflowComms.fromDefinition(definition(overrides))).toThrow(
@@ -107,7 +167,7 @@ describe("WorkflowComms", () => {
           definition({ notifyTemplateId: "not-a-uuid", sbi: undefined }),
         ),
       ).toThrow(
-        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a valid GUID, "sbi" is required',
+        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx, "sbi" is required',
       );
     });
   });
