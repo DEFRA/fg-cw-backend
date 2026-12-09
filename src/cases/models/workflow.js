@@ -122,7 +122,7 @@ export class Workflow {
 
   #assertSendCommsExist() {
     const missing = this.#transitions().flatMap(({ from, to, sendComms }) =>
-      sendComms
+      (sendComms ?? [])
         .filter((code) => !this.findComms(code))
         .map((code) => `${from} -> ${to} sends "${code}"`),
     );

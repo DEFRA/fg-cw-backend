@@ -325,7 +325,7 @@ describe("findByCodeAndVersion", () => {
         Position.from("PHASE_1:STAGE_1:STATUS_1"),
         Position.from("PHASE_1:STAGE_1:STATUS_2"),
       ).sendComms,
-    ).toEqual([]);
+    ).toBeUndefined();
   });
 
   it("returns null when no workflow is found", async () => {

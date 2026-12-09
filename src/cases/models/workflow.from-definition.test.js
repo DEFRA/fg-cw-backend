@@ -348,7 +348,7 @@ describe("Workflow.fromDefinition", () => {
       expect(workflow.findComms("DRAFT_AGREEMENT_READY")).toBeNull();
       expect(
         workflow.getTransitionForTargetPosition(received, approved).sendComms,
-      ).toEqual([]);
+      ).toBeUndefined();
     });
 
     it("rejects comms that their own rules reject", () => {
