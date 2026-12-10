@@ -17,15 +17,24 @@ import {
   resolveWorkflowForCase,
 } from "./resolve-current-workflow.use-case.js";
 
-const addNoteToCase = async (command) => {
+// `session` is optional: a caller adding the same note to several cases
+// (a dedupe page's customer contact) passes its transaction so every note
+// and its audit event commit together.
+const addNoteToCase = async (command, session) => {
   const { caseId, text, user } = command;
 
   logger.info(`Adding a note to case "${caseId}"`);
 
-  const kase = await loadCase(command);
+  const kase = await loadCase(command, session);
 
   const { workflow, resolvedVersion } = await resolveWorkflowForCase(kase);
-  await persistResolvedVersion(kase, resolvedVersion);
+  if (session) {
+    // Written by the update below, inside the caller's transaction: a write
+    // outside it to the same case would conflict with the transaction.
+    kase.currentConfigVersion = resolvedVersion ?? kase.currentConfigVersion;
+  } else {
+    await persistResolvedVersion(kase, resolvedVersion);
+  }
 
   if (!workflow) {
     throw Boom.notFound(`Workflow not found: ${kase.workflowCode}`);
@@ -41,7 +50,7 @@ const addNoteToCase = async (command) => {
     createdBy: user.id,
   });
 
-  await update(kase);
+  await update(kase, session);
 
   logger.info(`Note with nodeRef "${note.ref}" created by User "${user.id}"`);
 

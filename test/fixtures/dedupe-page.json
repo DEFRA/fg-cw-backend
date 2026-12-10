@@ -1,0 +1,372 @@
+{
+  "title": "Clean the list",
+  "page-type": {
+    "type": "dedupe",
+    "configuration": {
+      "content": {
+        "description": "Where SBIs have more than one application, they are listed below. Each SBI is an issue: assign yourself, start it, contact the customer as often as you need to, then resolve it.",
+        "emptyMessage": "There are no SBIs with more than one application.",
+        "showBadge": true,
+        "badgeLabel": "Issues not resolved",
+        "progressText": "@.resolved of @.total issues resolved.",
+        "assignButtonText": "Reassign issues",
+        "headings": {
+          "select": "Reassign",
+          "details": "Issue",
+          "assignee": "Who",
+          "contacted": "Customer contacted",
+          "status": "Status"
+        }
+      },
+      "assign": {
+        "requiredRoles": {
+          "allOf": [],
+          "anyOf": ["ROLE_WATER_MANAGEMENT_LEAD"]
+        }
+      },
+      "scope": {
+        "phase": "PRE_AWARD",
+        "stage": "REVIEW_APPLICATION",
+        "excludeStatuses": [
+          "APPLICATION_REJECTED",
+          "APPLICATION_WITHDRAWN",
+          "WITHDRAWAL_REQUESTED"
+        ]
+      },
+      "groupBy": [
+        {
+          "label": "SBI",
+          "value": "$case.payload.identifiers.sbi"
+        }
+      ],
+      "sort": [
+        {
+          "value": "@.details.sbi",
+          "order": "descending"
+        }
+      ],
+      "data": {
+        "details": {
+          "sbi": "@.key.sbi",
+          "businessName": "function:first(@.cases, '$case.payload.answers.applicant.business.name')",
+          "applicationsCount": "function:count(@.cases)",
+          "totalValue": "function:formatCurrency(function:sum(@.cases, '$case.payload.answers.grantAmount'))"
+        },
+        "assignee": {
+          "name": "$group.assignee.name"
+        },
+        "contacted": {
+          "tick": "function:when($group.contacted, '✓')",
+          "date": "$group.lastContact.at",
+          "crmId": "$group.lastContact.crmId"
+        },
+        "status": {
+          "tag": "function:groupStatus(@.activeCases)",
+          "newApplications": "function:when($group.hasNewCases, 'New application')"
+        }
+      },
+      "columns": {
+        "details": [
+          {
+            "component": "url",
+            "text": "SBI @.sbi",
+            "href": "@.groupHref"
+          },
+          {
+            "component": "hint",
+            "text": "@.applicationsCount applications, @.totalValue"
+          }
+        ],
+        "assignee": [
+          {
+            "component": "text",
+            "text": "@.name"
+          }
+        ],
+        "contacted": [
+          {
+            "component": "text",
+            "text": "@.tick",
+            "classes": "govuk-!-font-weight-bold govuk-!-margin-right-1"
+          },
+          {
+            "component": "text",
+            "text": "@.date",
+            "format": "formatDate"
+          }
+        ],
+        "status": [
+          {
+            "component": "status",
+            "text": "@.tag",
+            "labelsMap": {
+              "NOT_STARTED": "Not started",
+              "IN_PROGRESS": "In progress",
+              "RESOLVED": "Resolved"
+            },
+            "classesMap": {
+              "NOT_STARTED": "govuk-tag--blue",
+              "IN_PROGRESS": "govuk-tag--turquoise",
+              "RESOLVED": "govuk-tag--green"
+            }
+          },
+          {
+            "component": "status",
+            "text": "@.newApplications",
+            "colour": "orange"
+          }
+        ]
+      },
+      "group": {
+        "headings": {
+          "caseRef": "Case ID",
+          "location": "Location",
+          "score": "Score (%)",
+          "grant": "Grant value",
+          "items": "Items",
+          "date": "Date",
+          "status": "Status"
+        },
+        "sort": [
+          {
+            "value": "@.date.submitted",
+            "order": "ascending"
+          }
+        ],
+        "data": {
+          "caseRef": {
+            "text": "$case.caseRef",
+            "href": "@.caseHref",
+            "isNew": "function:when(@.isNew, 'New')"
+          },
+          "location": {
+            "easting": "$case.payload.answers.projectLocation.easting",
+            "northing": "$case.payload.answers.projectLocation.northing"
+          },
+          "score": {
+            "value": "$case.payload.answers.score"
+          },
+          "grant": {
+            "value": "$case.payload.answers.grantAmount"
+          },
+          "items": {
+            "list": "$case.payload.answers.items[*]"
+          },
+          "date": {
+            "submitted": "$case.payload.submittedAt"
+          },
+          "status": {
+            "name": "$case.currentStatusName",
+            "excluded": "@.isExcluded"
+          }
+        },
+        "columns": {
+          "caseRef": [
+            {
+              "component": "url",
+              "text": "@.text",
+              "href": "@.href"
+            },
+            {
+              "component": "status",
+              "text": "@.isNew",
+              "colour": "orange"
+            }
+          ],
+          "location": [
+            {
+              "component": "text",
+              "text": "E:@.easting N:@.northing"
+            }
+          ],
+          "score": [
+            {
+              "component": "text",
+              "text": "@.value%"
+            }
+          ],
+          "grant": [
+            {
+              "component": "text",
+              "text": "@.value",
+              "format": "currency"
+            }
+          ],
+          "items": [
+            {
+              "component": "repeat",
+              "itemsRef": "@.list",
+              "items": [
+                {
+                  "component": "paragraph",
+                  "items": [
+                    {
+                      "text": "@.label: ",
+                      "classes": "govuk-!-font-weight-bold"
+                    },
+                    {
+                      "text": "@.value"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "date": [
+            {
+              "component": "text",
+              "text": "@.submitted",
+              "format": "formatDate"
+            }
+          ],
+          "status": [
+            {
+              "component": "text",
+              "text": "@.name"
+            }
+          ]
+        },
+        "contacts": {
+          "heading": "Customer contacts",
+          "emptyMessage": "The customer has not been contacted about this SBI.",
+          "headings": {
+            "date": "Date",
+            "by": "Who",
+            "crmId": "CRM ID",
+            "message": "Message"
+          },
+          "sort": [
+            {
+              "value": "@.date.at",
+              "order": "descending"
+            }
+          ],
+          "data": {
+            "date": {
+              "at": "@.at"
+            },
+            "by": {
+              "name": "@.by"
+            },
+            "crmId": {
+              "value": "@.crmId"
+            },
+            "message": {
+              "text": "@.note"
+            }
+          },
+          "columns": {
+            "date": [
+              {
+                "component": "text",
+                "text": "@.at",
+                "format": "formatDateTime"
+              }
+            ],
+            "by": [
+              {
+                "component": "text",
+                "text": "@.name"
+              }
+            ],
+            "crmId": [
+              {
+                "component": "text",
+                "text": "@.value"
+              }
+            ],
+            "message": [
+              {
+                "component": "text",
+                "text": "@.text"
+              }
+            ]
+          }
+        }
+      },
+      "compare": {
+        "content": [
+          {
+            "component": "paragraph",
+            "classes": "govuk-caption-l",
+            "text": "SBI $.group.key.sbi"
+          },
+          {
+            "component": "heading",
+            "level": 1,
+            "text": "Compare the applications for this SBI"
+          },
+          {
+            "component": "paragraph",
+            "text": "jsonata:$.cases[0].payload.answers.applicant.business.name & ': ' & $count($.cases) & ' applications. Scroll sideways to see them all.'"
+          },
+          {
+            "component": "comparison-table",
+            "caption": "Applications for SBI $.group.key.sbi, one column for each case ID",
+            "columnsRef": "$.cases[*]",
+            "columnHeading": "Case @.caseRef",
+            "emptyValue": "Not asked",
+            "sections": [
+              {
+                "title": "Confirm your details",
+                "rows": [
+                  {
+                    "label": "Business name",
+                    "text": "@.payload.answers.applicant.business.name"
+                  },
+                  {
+                    "label": "Single business identifier (SBI)",
+                    "text": "@.payload.identifiers.sbi"
+                  }
+                ]
+              },
+              {
+                "title": "Project location",
+                "rows": [
+                  {
+                    "label": "Easting",
+                    "text": "@.payload.answers.projectLocation.easting"
+                  },
+                  {
+                    "label": "Northing",
+                    "text": "@.payload.answers.projectLocation.northing"
+                  }
+                ]
+              },
+              {
+                "title": "Water source",
+                "rows": [
+                  {
+                    "label": "Where the water will come from",
+                    "text": "@.payload.answers.waterSources"
+                  }
+                ]
+              },
+              {
+                "title": "Items and estimated cost",
+                "rows": [
+                  {
+                    "label": "Total estimated cost",
+                    "text": "@.payload.answers.totalEstimatedCost",
+                    "format": "money"
+                  },
+                  {
+                    "label": "Grant available (up to 40%, maximum £300,000)",
+                    "text": "@.payload.answers.grantAmount",
+                    "format": "money"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "csv": {
+        "filename": "compare-sbi-{groupKey}.csv",
+        "fixedColumns": ["Section", "Question"],
+        "caseColumnHeading": "Case {caseRef}",
+        "emptyValue": "Not asked"
+      }
+    }
+  }
+}

@@ -1,5 +1,8 @@
 import { logger } from "./logger.js";
 
+const isBlank = (value) =>
+  value === "" || value === null || value === undefined;
+
 export const formatFunctions = {
   formatDate: (value) => {
     const date = new Date(value);
@@ -22,6 +25,21 @@ export const formatFunctions = {
     const pounds = Number(value) / 100;
     return `£${pounds.toFixed(2)}`;
   },
+
+  // Whole units with thousands separators, pounds unless another ISO
+  // currency code is given: 68900 -> "£68,900", money(EUR) -> "€68,900".
+  money: (value, currency = "GBP") =>
+    isBlank(value) || Number.isNaN(Number(value))
+      ? ""
+      : new Intl.NumberFormat("en-GB", {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 0,
+          minimumFractionDigits: 0,
+        }).format(Number(value)),
+
+  // The epic's name for whole pounds: 411500 -> "£411,500".
+  currency: (value) => formatFunctions.money(value),
 
   formatDateTime: (value) => {
     const date = new Date(value);

@@ -52,7 +52,7 @@ describe("addNoteToCaseUseCase", () => {
     expect(result.ref).toBeDefined();
     expect(result.createdAt).toBeDefined();
 
-    expect(update).toHaveBeenCalledWith(mockCase);
+    expect(update).toHaveBeenCalledWith(mockCase, undefined);
     expect(mockCase.comments).toContain(result);
   });
 
@@ -182,7 +182,7 @@ describe("addNoteToCaseUseCase", () => {
     );
     expect(result).toBeInstanceOf(Comment);
     expect(result.text).toBe("This is a test note");
-    expect(update).toHaveBeenCalledWith(mockCase);
+    expect(update).toHaveBeenCalledWith(mockCase, undefined);
   });
 
   it("throws error when case is not found", async () => {
@@ -275,7 +275,7 @@ describe("addNoteToCaseUseCase", () => {
     );
 
     expect(findById).toHaveBeenCalledWith(mockCase._id, undefined);
-    expect(update).toHaveBeenCalledWith(mockCase);
+    expect(update).toHaveBeenCalledWith(mockCase, undefined);
   });
 
   it("preserves existing comments when adding new note", async () => {
@@ -308,6 +308,6 @@ describe("addNoteToCaseUseCase", () => {
     expect(mockCase.comments).toHaveLength(2);
     expect(mockCase.comments[1].ref).toEqual(existingComment.ref);
     expect(mockCase.comments).toContain(result);
-    expect(update).toHaveBeenCalledWith(mockCase);
+    expect(update).toHaveBeenCalledWith(mockCase, undefined);
   });
 });
