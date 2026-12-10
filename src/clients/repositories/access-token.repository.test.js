@@ -1,6 +1,6 @@
 import { BSON, Int32, MongoServerError, ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readStoredDocuments } from "../../common/explore/stored-document.js";
+import { readStoredDocuments } from "../../common/stored-document.js";
 import { db } from "../../common/mongo-client.js";
 import { AccessToken } from "../models/access-token.js";
 import {
@@ -14,7 +14,7 @@ import {
 } from "./access-token.repository.js";
 
 vi.mock("../../common/mongo-client.js");
-vi.mock("../../common/explore/stored-document.js", () => ({
+vi.mock("../../common/stored-document.js", () => ({
   readStoredDocuments: vi.fn(),
 }));
 vi.mock("../../common/actuator-read.js", () => ({

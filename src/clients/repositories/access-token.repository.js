@@ -1,7 +1,7 @@
 import Boom from "@hapi/boom";
 import { BSON, ObjectId } from "mongodb";
 import { actuatorReadMaxTimeMs } from "../../common/actuator-read.js";
-import { readStoredDocuments } from "../../common/explore/stored-document.js";
+import { readStoredDocuments } from "../../common/stored-document.js";
 import { db } from "../../common/mongo-client.js";
 import { withErrorCode } from "../../common/with-error-code.js";
 import { apiClientErrors } from "../models/access-token.js";

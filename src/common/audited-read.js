@@ -23,14 +23,17 @@ export const auditedRead = (read, buildAudit) => async (args) => {
     throw error;
   }
 
-  await withTransaction(
-    (session) =>
-      writeAuditEvent(
-        { ...buildAudit(args, result), status: auditStatus.SUCCESS },
-        session,
-      ),
-    { maxCommitTimeMS: AUDIT_MAX_COMMIT_TIME_MS },
-  );
+  await auditBeforeRead(buildAudit(args, result));
 
   return result;
 };
+
+// A read that answers as it reads, such as a stream of records, cannot be
+// audited after it: its SUCCESS audit commits on its own before it starts,
+// and the read starts only once that has.
+export const auditBeforeRead = (audit) =>
+  withTransaction(
+    (session) =>
+      writeAuditEvent({ ...audit, status: auditStatus.SUCCESS }, session),
+    { maxCommitTimeMS: AUDIT_MAX_COMMIT_TIME_MS },
+  );

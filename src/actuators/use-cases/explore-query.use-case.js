@@ -4,143 +4,209 @@ import {
   buildAuditSecurity,
 } from "../../common/audit-constants.js";
 import { buildOperatorSecurityContext } from "../../common/audit-security-context.js";
-import { auditedRead } from "../../common/audited-read.js";
-import { oneAtATime } from "../../common/explore/busy.js";
-import { meterFor } from "../../common/explore/meter.js";
-import {
-  keepsRules,
-  refusedPathsOf,
-} from "../../common/explore/query-rules.js";
-import { sentBytes } from "../../common/explore/large-answers.js";
-import {
-  DOCUMENTS_MODE,
-  isWithinLimits,
-} from "../../common/explore/query-schema.js";
-import { refusalOf, refuseQuery } from "../../common/explore/refusal.js";
-import { answerOfRefusal } from "../../common/explore-answers.js";
-import { runPart } from "../../common/explore/run.js";
+import { auditBeforeRead } from "../../common/audited-read.js";
+import { SECONDARY } from "../../common/buckets/engine.js";
+import { readCollection } from "../../common/read-only.js";
 import { logger } from "../../common/logger.js";
-import { findOwnSource } from "../explore/sources.js";
+import { QueryRefused } from "../explore/allowlist.js";
+import { exploreAuditedQueries } from "../explore/audited-queries.js";
+import { MAX_TIME_MS, READ_BATCH_SIZE } from "../explore/limits.js";
+import { queryBusy, queryRefused } from "../explore/query-answers.js";
+import { checkQuery } from "../explore/query-check.js";
+import { exploreReadRooms } from "../explore/read-rooms.js";
+import {
+  endOfError,
+  endedStream,
+  recordStream,
+} from "../explore/record-stream.js";
 
-// A part read: the rows or groups it found, partial when a window ended
-// early, out of work.
-const READ = {
-  countOf: (part) =>
-    part.groups
-      ? part.groups.length
-      : part.boxes.reduce((total, { rows }) => total + rows.length, 0),
-  isPartial: (part) => part.boxes.some(({ partial }) => partial === true),
+// One of Explore's reads of Caseworking's records, run for GAS, which plans
+// and evaluates the query (fg-gas-backend's explore-query-contract.md,
+// protocol 1): checked, admitted to a room, audited once for its query and
+// collection, then run on the read-only view and answered as mongod answered
+// it.
+
+const checked = (body) => {
+  try {
+    return checkQuery(body);
+  } catch (error) {
+    if (error instanceof QueryRefused) {
+      throw queryRefused(error.code);
+    }
+
+    throw error;
+  }
 };
 
-// A `documents` fetch: the documents or starts it sent, partial when it
-// ended before the last row asked, and only their bytes logged, joined
-// records included, never a value of them.
-const FETCH = {
-  countOf: (part) =>
-    part.documents.filter(({ doc, start }) => doc || start).length,
-  isPartial: (part, query) => part.documents.length < query.rows.length,
-  loggedOf: (part) => `, documents.bytes ${sentBytes(part.documents)}`,
-};
-
-const kindOf = (query) => (query.mode === DOCUMENTS_MODE ? FETCH : READ);
-
-const answeredAs = (kind, result, query) =>
-  kind.isPartial(result, query) ? "PARTIAL" : "ANSWERED";
-
-const outcomeOf = (kind, error, { result, query }) =>
-  error ? (refusalOf(error) ?? "FAILED") : answeredAs(kind, result, query);
-
-// That a person queried one of Caseworking's sources, how it ended and how
-// much it found; never what was asked. A `documents` fetch is audited as
-// one, for the records it sends. GAS's own audit says which download it was
-// for, CSV or JSON, if any.
-export const exploreQueryAuditBuilder = (
-  { query, operator },
-  result,
-  error,
-) => {
-  const kind = kindOf(query);
-
-  return {
-    entities: [
-      {
-        entity: auditEntities.EXPLORE_SOURCE,
-        action: auditActions.EXPLORE_QUERY,
-        entityid: query.source,
-      },
-    ],
-    details: {
-      security: buildOperatorSecurityContext(operator),
-      source: query.source,
-      resultCount: result ? kind.countOf(result) : null,
-      outcome: outcomeOf(kind, error, { result, query }),
+// That a person read one of Caseworking's collections through Explore,
+// under the query GAS ran it for; never what it asked.
+const exploreQueryAudit = ({ read, operator, queryId }) => ({
+  entities: [
+    {
+      entity: auditEntities.EXPLORE_COLLECTION,
+      action: auditActions.EXPLORE_QUERY,
+      entityid: read.collection,
     },
-    security: buildAuditSecurity(auditActions.EXPLORE_QUERY),
-    segregationRef: "admin-explore",
-  };
-};
+  ],
+  details: {
+    security: buildOperatorSecurityContext(operator),
+    collection: read.collection,
+    op: read.op,
+    queryId,
+  },
+  security: buildAuditSecurity(auditActions.EXPLORE_QUERY),
+  segregationRef: "admin-explore",
+});
 
-const auditedPart = auditedRead(
-  ({ source, query, meter }) => runPart(source, query, meter),
-  exploreQueryAuditBuilder,
-);
+// Every read of a query's collection waits for its audit, written once, and
+// fails with it.
+const auditOnce = (args, deadline) =>
+  exploreAuditedQueries.auditOf(
+    { queryId: args.queryId, collection: args.read.collection },
+    deadline,
+    () => auditBeforeRead(exploreQueryAudit(args)),
+  );
 
-// The Query's rules, a fetch's rows among them, are checked again before
-// anything is read, so a refused Query writes no audit.
-const checkedSource = (query) => {
-  const source = findOwnSource(query.source);
+const optionsOf = (read, maxTimeMS) => ({
+  ...(read.hint && { hint: read.hint }),
+  maxTimeMS,
+  readPreference: SECONDARY,
+});
 
-  if (!source || !isWithinLimits(query) || !keepsRules(source, query)) {
-    throw refuseQuery("INVALID");
+// Each op's read on the read-only view, chosen by an explicit case: a name
+// GAS sends never selects a property (the request schema already admits only
+// these four).
+const readOf = (read, options) => {
+  const view = readCollection(read.collection);
+
+  switch (read.op) {
+    case "countDocuments":
+      return view.countDocuments(read.filter, {
+        ...options,
+        limit: read.limit,
+      });
+    case "estimatedDocumentCount":
+      return view.estimatedDocumentCount({
+        maxTimeMS: options.maxTimeMS,
+        readPreference: options.readPreference,
+      });
+    case "find":
+      return view.find(read.filter, {
+        ...options,
+        ...(read.projection && { projection: read.projection }),
+        ...(read.sort && { sort: read.sort }),
+        ...(read.skip !== undefined && { skip: read.skip }),
+        limit: read.limit,
+        allowDiskUse: false,
+        batchSize: READ_BATCH_SIZE,
+        raw: true,
+      });
+    case "aggregate":
+      return view.aggregate(read.pipeline, {
+        ...options,
+        allowDiskUse: false,
+        batchSize: READ_BATCH_SIZE,
+        raw: true,
+      });
+    default:
+      throw new Error(`Explore read op not known: ${read.op}`);
   }
-
-  return source;
 };
 
-// GAS's time runs from when the query arrived.
-const deadlineOf = (timeLeftMs) => Date.now() + timeLeftMs;
+const named = ({ read, queryId }) =>
+  `Explore read ${read.op} on ${read.collection}, query ${queryId}`;
 
-// GAS ending the request, having given up, stops the read at its next check.
-const meterOf = (deadline, signal) => {
-  const meter = meterFor(signal?.aborted ? 0 : deadline);
+const logEnd = (args, { status, sent }) =>
+  logger.info(`Finished: ${named(args)}: ${status}, ${sent} records`);
 
-  signal?.addEventListener("abort", () => {
-    meter.deadline = 0;
+const counted = async (args, options) => {
+  try {
+    const count = await readOf(args.read, options);
+
+    return { status: "done", count };
+  } catch (error) {
+    return endOfError(error);
+  }
+};
+
+const countAnswer = async (args, options, release) => {
+  try {
+    const answer = await counted(args, options);
+
+    logEnd(args, { status: answer.status, sent: answer.count ?? 0 });
+
+    return { ...answer, ...(answer.code && { code: Number(answer.code) }) };
+  } finally {
+    release();
+  }
+};
+
+const recordsAnswer = (args, options, release, deadline) =>
+  recordStream({
+    cursor: readOf(args.read, options),
+    limit: args.read.limit,
+    deadline,
+    preview: args.read.preview,
+    onEnd: (end) => {
+      release();
+      logEnd(args, end);
+    },
   });
 
-  return meter;
-};
+const COUNTS = new Set(["countDocuments", "estimatedDocumentCount"]);
 
-// A Query reading a malformed path is refused here, before the audit, so it
-// writes none; the read's own check of it would be audited as a failure.
-const checkPaths = (query) => {
-  if (refusedPathsOf(query) > 0) {
-    throw refuseQuery("PATH_NOT_ALLOWED");
+// A read whose time was gone by the time it could start, never started.
+const timeAnswer = (read) =>
+  COUNTS.has(read.op)
+    ? { count: { status: "timeout" } }
+    : { records: endedStream({ status: "timeout" }) };
+
+// `{ count }`, an answer to send as JSON, or `{ records }`, a stream of
+// frames, which releases its room when it ends or is destroyed.
+export const exploreQueryUseCase = async ({
+  body,
+  operator,
+  queryId,
+  timeLeftMs,
+}) => {
+  const arrived = Date.now();
+  const read = checked(body);
+  const release = exploreReadRooms.enter(queryId);
+
+  if (!release) {
+    throw queryBusy();
+  }
+
+  const deadline = arrived + Math.min(timeLeftMs, MAX_TIME_MS);
+  const args = { read, operator, queryId };
+
+  try {
+    await auditOnce(args, deadline);
+  } catch (error) {
+    release();
+    throw error;
+  }
+
+  // What is left once the audit is written is all a read may take.
+  const timeLeft = deadline - Date.now();
+
+  if (timeLeft <= 0) {
+    release();
+    logEnd(args, { status: "timeout", sent: 0 });
+
+    return timeAnswer(read);
+  }
+
+  logger.info(`${named(args)}`);
+
+  const options = optionsOf(read, timeLeft);
+
+  try {
+    return COUNTS.has(read.op)
+      ? { count: await countAnswer(args, options, release) }
+      : { records: recordsAnswer(args, options, release, deadline) };
+  } catch (error) {
+    release();
+    throw error;
   }
 };
-
-const readPart = async ({ query, operator, timeLeftMs, signal }) => {
-  const deadline = deadlineOf(timeLeftMs);
-  const source = checkedSource(query);
-
-  checkPaths(query);
-
-  logger.info(`Explore query on ${source.name}`);
-
-  const part = await auditedPart({
-    source,
-    query,
-    operator,
-    meter: meterOf(deadline, signal),
-  });
-
-  const logged = kindOf(query).loggedOf?.(part) ?? "";
-
-  logger.info(`Finished: Explore query on ${source.name}${logged}`);
-
-  return part;
-};
-
-// Caseworking's part of one Explore query, one at a time per operator.
-export const exploreQueryUseCase = (args) =>
-  oneAtATime(args.operator.id, () => readPart(args)).catch(answerOfRefusal);
