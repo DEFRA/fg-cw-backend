@@ -1,5 +1,4 @@
 export class CommsDocument {
-  // The fields named here are the only ones stored, whatever else a definition carries.
   constructor(comms) {
     this.code = comms.code;
     this.notifyTemplateId = comms.notifyTemplateId;

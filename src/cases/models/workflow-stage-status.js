@@ -54,9 +54,6 @@ WorkflowStageStatus.definitionSchema = Joi.object({
         action: Joi.object({ code: Joi.string().required() })
           .unknown()
           .allow(null),
-        // The emails to send when a case takes this transition, listed by
-        // their code in the workflow's comms block. Workflow.fromDefinition
-        // checks that each code is defined there.
         sendComms: Joi.array()
           .items(Code)
           .unique()

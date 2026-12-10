@@ -5,9 +5,6 @@ import { Code } from "../schemas/task.schema.js";
 
 const JSONATA_PREFIX = "jsonata:";
 
-// A JSONata expression is compiled here, so one that cannot be evaluated fails
-// when the workflow is ingested rather than when an email is sent.
-// NB this proves the expression is valid, not that it finds anything.
 const checkJsonata = (value, helpers) => {
   try {
     jsonata(value.slice(JSONATA_PREFIX.length));
@@ -27,7 +24,6 @@ const messages = {
     "{{#label}} must be a valid JSONata expression: {{#reason}}",
 };
 
-// A path into the case: JSONPath ($.…) or a JSONata expression (jsonata:…).
 const CasePath = Joi.string()
   .custom((value, helpers) => {
     if (value.startsWith(JSONATA_PREFIX)) {
@@ -38,7 +34,6 @@ const CasePath = Joi.string()
   })
   .messages(messages);
 
-// A personalisation value: a path into the case, or fixed text.
 const PersonalisationValue = Joi.string()
   .custom((value, helpers) => {
     if (value.startsWith(JSONATA_PREFIX)) {
@@ -79,13 +74,11 @@ export class WorkflowComms {
     this.emailReplyToId = value.emailReplyToId;
   }
 
-  // A missing or repeated code is reported by the Workflow, naming the entry by its position.
   static fromDefinition(definition) {
     return new WorkflowComms(definition);
   }
 }
 
-// Checked on every load, stored workflows included.
 WorkflowComms.validationSchema = Joi.object({
   code: Code.required(),
   notifyTemplateId: NotifyId.required(),
