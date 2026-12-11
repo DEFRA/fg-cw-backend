@@ -5,6 +5,7 @@ import { Position } from "../models/position.js";
 import { RequiredAppRoles } from "../models/required-app-roles.js";
 import { WorkflowActionComment } from "../models/workflow-action-comment.js";
 import { WorkflowAction } from "../models/workflow-action.js";
+import { WorkflowComms } from "../models/workflow-comms.js";
 import { WorkflowEndpoint } from "../models/workflow-endpoint.js";
 import { WorkflowPhase } from "../models/workflow-phase.js";
 import { WorkflowStageStatus } from "../models/workflow-stage-status.js";
@@ -45,6 +46,7 @@ const toWorkflowTransition = (t) =>
     targetPosition: Position.from(t.targetPosition),
     checkTasks: t.checkTasks,
     action: t.action ? toWorkflowAction(t.action) : null,
+    sendComms: t.sendComms,
   });
 
 const toWorkflowStageStatus = (s) =>
@@ -126,6 +128,17 @@ const toWorkflowPhase = (p) =>
 
 const toWorkflowEndpoint = (endpoint) => new WorkflowEndpoint(endpoint);
 
+const toWorkflowComms = (comms) =>
+  new WorkflowComms({
+    code: comms.code,
+    notifyTemplateId: comms.notifyTemplateId,
+    recipient: comms.recipient,
+    crn: comms.crn,
+    sbi: comms.sbi,
+    personalisation: comms.personalisation,
+    emailReplyToId: comms.emailReplyToId,
+  });
+
 const toWorkflow = (doc) =>
   new Workflow({
     _id: doc._id.toHexString(),
@@ -142,6 +155,7 @@ const toWorkflow = (doc) =>
     templates: doc.templates,
     externalActions: doc.externalActions,
     endpoints: doc.endpoints?.map(toWorkflowEndpoint) || [],
+    comms: doc.comms?.map(toWorkflowComms),
   });
 
 export const save = async (workflow) => {

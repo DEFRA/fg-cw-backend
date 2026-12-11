@@ -3,5 +3,6 @@ export class WorkflowTransition {
     this.targetPosition = props.targetPosition;
     this.checkTasks = props.checkTasks;
     this.action = props.action;
+    this.sendComms = props.sendComms;
   }
 }

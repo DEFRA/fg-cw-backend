@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Position } from "./position.js";
+import { WorkflowComms } from "./workflow-comms.js";
 import { WorkflowEndpoint } from "./workflow-endpoint.js";
 import { WorkflowExternalAction } from "./workflow-external-action.js";
 import { Workflow } from "./workflow.js";
@@ -75,6 +77,16 @@ describe("Workflow.fromDefinition", () => {
         display: false,
         endpoint: { code: "FETCH_RULES_ENDPOINT" },
         target: null,
+      },
+    ],
+    comms: [
+      {
+        code: "DRAFT_AGREEMENT_READY",
+        notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+        recipient: "$.payload.answers.applicant.business.email",
+        crn: "$.payload.identifiers.crn",
+        sbi: "$.payload.identifiers.sbi",
+        personalisation: { caseRef: "$.caseRef" },
       },
     ],
     ...overrides,
@@ -239,6 +251,7 @@ describe("Workflow.fromDefinition", () => {
       '"phases" must be an array',
     ],
     ["no phases", { phases: undefined }, '"phases" is required'],
+    ["comms that are null", { comms: null }, '"comms" must be an array'],
   ])("rejects a definition with %s", (_, overrides, reason) => {
     expect(fromDefinition(definition(overrides))).toThrow(reason);
   });
@@ -247,6 +260,7 @@ describe("Workflow.fromDefinition", () => {
     ["a phase", "phases", "PRE_AWARD"],
     ["an endpoint", "endpoints", "FETCH_RULES_ENDPOINT"],
     ["an external action", "externalActions", "FETCH_RULES"],
+    ["a comms", "comms", "DRAFT_AGREEMENT_READY"],
   ])("rejects %s code used twice", (_, key, code) => {
     const published = definition();
     published[key].push(published[key][0]);
@@ -289,6 +303,109 @@ describe("Workflow.fromDefinition", () => {
     expect(fromDefinition(published)).toThrow(
       'Invalid Workflow "frps-private-beta": tab "calculations" action "extra" names external action "MISSING_ACTION", which is not defined',
     );
+  });
+
+  describe("comms", () => {
+    const received = Position.from("PRE_AWARD:REVIEW:RECEIVED");
+    const approved = Position.from("PRE_AWARD:REVIEW:APPROVED");
+
+    const sending = (sendComms, overrides = {}) => {
+      const published = definition(overrides);
+      published.phases[0].stages[0].statuses[0].transitions[0].sendComms =
+        sendComms;
+      return published;
+    };
+
+    it("finds each comms by its code", () => {
+      const workflow = fromDefinition(definition())();
+
+      expect(workflow.findComms("DRAFT_AGREEMENT_READY")).toBeInstanceOf(
+        WorkflowComms,
+      );
+      expect(workflow.findComms("NOT_DEFINED")).toBeNull();
+    });
+
+    it("finds the comms a transition sends", () => {
+      const workflow = fromDefinition(sending(["DRAFT_AGREEMENT_READY"]))();
+
+      const transition = workflow.getTransitionForTargetPosition(
+        received,
+        approved,
+      );
+
+      expect(transition.sendComms).toEqual(["DRAFT_AGREEMENT_READY"]);
+      expect(
+        transition.sendComms.map((code) => workflow.findComms(code).code),
+      ).toEqual(["DRAFT_AGREEMENT_READY"]);
+    });
+
+    it("loads a definition with no comms as before, sending nothing", () => {
+      const published = definition();
+      delete published.comms;
+
+      const workflow = fromDefinition(published)();
+
+      expect(workflow.comms).toBeUndefined();
+      expect(workflow.findComms("DRAFT_AGREEMENT_READY")).toBeNull();
+      expect(
+        workflow.getTransitionForTargetPosition(received, approved).sendComms,
+      ).toBeUndefined();
+    });
+
+    it("rejects comms that their own rules reject", () => {
+      const published = definition();
+      published.comms[0].notifyTemplateId = "not-a-uuid";
+
+      expect(fromDefinition(published)).toThrow(
+        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      );
+    });
+
+    it("names comms with no code by their position", () => {
+      const published = definition();
+      delete published.comms[0].code;
+
+      expect(fromDefinition(published)).toThrow(
+        'Invalid Workflow "frps-private-beta": "comms[0].code" is required',
+      );
+    });
+
+    it("rejects transitions that send comms the workflow does not define, naming each", () => {
+      const published = sending(["DRAFT_AGREEMENT_READY", "NOT_DEFINED"]);
+
+      expect(fromDefinition(published)).toThrow(
+        'Invalid Workflow "frps-private-beta": it has transitions that send comms it does not define: ' +
+          'PRE_AWARD:REVIEW:RECEIVED -> PRE_AWARD:REVIEW:APPROVED sends "NOT_DEFINED"',
+      );
+    });
+
+    it("rejects a transition that sends comms when the workflow defines none", () => {
+      const published = sending(["DRAFT_AGREEMENT_READY"]);
+      delete published.comms;
+
+      expect(fromDefinition(published)).toThrow(
+        'PRE_AWARD:REVIEW:RECEIVED -> PRE_AWARD:REVIEW:APPROVED sends "DRAFT_AGREEMENT_READY"',
+      );
+    });
+
+    it("rejects a transition that sends the same comms twice", () => {
+      const published = sending([
+        "DRAFT_AGREEMENT_READY",
+        "DRAFT_AGREEMENT_READY",
+      ]);
+
+      expect(fromDefinition(published)).toThrow(
+        '"transitions[0].sendComms[1]" repeats "DRAFT_AGREEMENT_READY"',
+      );
+    });
+
+    it.each([
+      ["not a list", "DRAFT_AGREEMENT_READY", "must be an array"],
+      ["null", null, "must be an array"],
+      ["not upper case codes", ["draft-agreement-ready"], "fails to match"],
+    ])("rejects sendComms that is %s", (_, sendComms, reason) => {
+      expect(fromDefinition(sending(sendComms))).toThrow(reason);
+    });
   });
 
   it("rejects a definition with no phases in its list", () => {
