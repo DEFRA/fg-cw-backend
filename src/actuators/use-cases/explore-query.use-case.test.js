@@ -1,611 +1,426 @@
-import { BSON, ObjectId } from "mongodb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BSON } from "mongodb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPERATOR_ID, OPERATOR_NAME } from "../../../test/helpers/operator.js";
-import { casesSource } from "../../cases/explore/cases.source.js";
-import { workflowsSource } from "../../cases/explore/workflows.source.js";
-import {
-  clearExploreSources,
-  registerExploreSource,
-} from "../../common/explore-sources/registry.js";
-import { refuseQuery } from "../../common/explore/refusal.js";
-import { runPart } from "../../common/explore/run.js";
-import { logger } from "../../common/logger.js";
-import { writeAuditEvent } from "../../common/write-audit-event.js";
-import { eventsSource } from "../../events/explore/events.source.js";
+import { auditBeforeRead } from "../../common/audited-read.js";
+import { readCollection } from "../../common/read-only.js";
+import { exploreReadRooms } from "../explore/read-rooms.js";
 import { exploreQueryUseCase } from "./explore-query.use-case.js";
 
+vi.mock("../../common/audited-read.js");
+vi.mock("../../common/read-only.js");
 vi.mock("../../common/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("../../common/explore/run.js");
-vi.mock("../../common/write-audit-event.js");
-vi.mock("../../common/with-transaction.js", () => ({
-  withTransaction: (work) => work({ session: true }),
-}));
 
-const SENTINEL = "Sentinel Farm 4417";
 const OPERATOR = { id: OPERATOR_ID, name: OPERATOR_NAME };
+const SENTINEL = "Sentinel Farm 4417";
+const LINE = { workflowCode: 1, createdAt: -1, _id: -1 };
 
-const BUSINESS = "payload.answers.applicant.business.name";
+// As the driver is handed it: read from canonical EJSON, so Int32s.
+const asRead = (value) => BSON.EJSON.deserialize(value, { relaxed: false });
 
-const query = (overrides = {}) => ({
-  v: 4,
-  source: "cases",
-  mode: "rows",
-  columns: [{ path: "caseRef" }, { path: BUSINESS }],
-  where: {
-    all: [
-      { path: "workflowCode", op: "eq", values: ["w"] },
-      {
-        path: BUSINESS,
-        op: "regex",
-        values: [{ pattern: SENTINEL, flags: "i" }],
-      },
-    ],
-  },
-  unwind: [],
-  groupBy: null,
-  orderBy: null,
-  limit: 50,
-  positions: null,
+let queries = 0;
+
+// A query id of its own for each test, so none is remembered as audited.
+const nextQueryId = () =>
+  `00000000-0000-4000-8000-${String(++queries).padStart(12, "0")}`;
+
+const cursorOf = (records = []) => {
+  let at = 0;
+
+  return {
+    close: vi.fn(async () => {}),
+    [Symbol.asyncIterator]: () => ({
+      next: async () =>
+        at < records.length
+          ? { value: records[at++], done: false }
+          : { value: undefined, done: true },
+    }),
+  };
+};
+
+let view;
+
+const readOf = (body, overrides = {}) =>
+  exploreQueryUseCase({
+    body,
+    operator: OPERATOR,
+    queryId: nextQueryId(),
+    timeLeftMs: 4500,
+    ...overrides,
+  });
+
+const find = (overrides = {}) => ({
+  collection: "cases",
+  op: "find",
+  filter: { caseRef: SENTINEL },
+  hint: LINE,
+  limit: 10,
   ...overrides,
 });
 
-const PART = {
-  read: "windowed",
-  groups: null,
-  boxes: [{ id: "cw.cases", rows: [{}, {}], to: null, end: true, count: null }],
+const count = (overrides = {}) => find({ op: "countDocuments", ...overrides });
+
+const drained = async (stream) => {
+  const chunks = [];
+
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
+
+  return Buffer.concat(chunks);
 };
 
-const ask = (asked = query(), timeLeftMs = 5000) =>
-  exploreQueryUseCase({
-    query: asked,
-    operator: OPERATOR,
-    timeLeftMs,
-  });
-
-const failure = (promise) => promise.catch((error) => error);
-
-const audits = () => writeAuditEvent.mock.calls.map(([event]) => event);
+const errorOf = (promise) =>
+  promise.then(
+    () => null,
+    (error) => error,
+  );
 
 beforeEach(() => {
-  clearExploreSources();
-  [casesSource, workflowsSource, eventsSource].forEach(registerExploreSource);
-  writeAuditEvent.mockResolvedValue();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(1_000_000);
+
+  view = {
+    find: vi.fn(() => cursorOf([BSON.serialize({ _id: 1 })])),
+    aggregate: vi.fn(() => cursorOf()),
+    countDocuments: vi.fn(async () => 3),
+    estimatedDocumentCount: vi.fn(async () => 12),
+  };
+  readCollection.mockReturnValue(view);
+  auditBeforeRead.mockResolvedValue();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("exploreQueryUseCase", () => {
-  it("audits a part that skipped a record too large to search as partial", async () => {
-    runPart.mockResolvedValue({
-      ...PART,
-      boxes: [
-        {
-          id: "cw.cases",
-          rows: [],
-          to: { t: "2026-10-13T10:00:00.000Z", i: "6650c1e2a1b2c3d4e5f60718" },
-          end: false,
-          count: null,
-          partial: true,
-          skipped: 1,
-        },
-      ],
-    });
+  it("counts on the read-only view with the owner's options", async () => {
+    const answer = await readOf(count());
 
-    await ask();
-
-    expect(audits()[0].details).toMatchObject({
-      outcome: "PARTIAL",
-      resultCount: 0,
-    });
+    expect(answer).toEqual({ count: { status: "done", count: 3 } });
+    expect(readCollection).toHaveBeenCalledWith("cases");
+    expect(view.countDocuments).toHaveBeenCalledWith(
+      { caseRef: SENTINEL },
+      {
+        hint: LINE,
+        maxTimeMS: 4500,
+        readPreference: "secondaryPreferred",
+        limit: 10,
+      },
+    );
   });
 
-  it("reads its source and audits only that it was queried", async () => {
-    runPart.mockResolvedValue(PART);
+  it("never reads for longer than Caseworking's own cap", async () => {
+    await readOf(count(), { timeLeftMs: 60_000 });
 
-    expect(await ask()).toEqual(PART);
-    expect(runPart.mock.calls[0][0].name).toBe("cases");
+    expect(view.countDocuments.mock.calls[0][1].maxTimeMS).toBe(10_000);
+  });
 
-    const [event] = audits();
-
-    expect(event).toMatchObject({
-      status: "success",
-      entities: [
-        {
-          entity: "EXPLORE_SOURCE",
-          action: "EXPLORE_QUERY",
-          entityid: "cases",
-        },
-      ],
-      security: { pmccode: "0706" },
+  it("counts a scan collection at once, with no hint", async () => {
+    const answer = await readOf({
+      collection: "config_versions",
+      op: "estimatedDocumentCount",
     });
-    expect(event.details).toEqual({
-      security: expect.any(Object),
-      source: "cases",
-      resultCount: 2,
-      outcome: "ANSWERED",
+
+    expect(answer).toEqual({ count: { status: "done", count: 12 } });
+    expect(view.estimatedDocumentCount).toHaveBeenCalledWith({
+      maxTimeMS: 4500,
+      readPreference: "secondaryPreferred",
     });
-    expect(JSON.stringify(event)).not.toContain("payload");
-    expect(JSON.stringify(event)).not.toContain("entinel");
-    expect(JSON.stringify(logger.info.mock.calls)).not.toContain("entinel");
   });
 
   it.each([
-    ["a source it doesn't have", query({ source: "applications" })],
+    [{ code: 50, codeName: "MaxTimeMSExpired" }, { status: "timeout" }],
     [
-      "too many conditions",
-      query({
-        where: {
-          all: Array.from({ length: 31 }, () => ({
-            path: "caseRef",
-            op: "filled",
-            values: [],
-          })),
-        },
-      }),
+      { code: 2, codeName: "BadValue", message: SENTINEL },
+      { status: "mongoError", code: 2, codeName: "BadValue" },
     ],
-    [
-      "a group without its path's column",
-      query({
-        mode: "groups",
-        columns: [{ path: "caseRef" }],
-        groupBy: { path: "currentStatus" },
-      }),
-    ],
-    [
-      "a position of another source's box",
-      query({ positions: { "gas.applications": null } }),
-    ],
-  ])("refuses %s before reading, writing no audit", async (_, asked) => {
-    const error = await failure(ask(asked));
+    [{ message: "connection closed" }, { status: "ownerError" }],
+  ])("answers a count that failed with %j as %j", async (failure, answer) => {
+    view.countDocuments.mockRejectedValue(
+      Object.assign(new Error(failure.message), failure),
+    );
 
+    const { count: counted } = await readOf(count());
+
+    expect(counted).toEqual(answer);
+    expect(exploreReadRooms.running()).toBe(0);
+  });
+
+  it("finds raw records, as asked, with the owner's options", async () => {
+    const { records } = await readOf(
+      find({
+        projection: { caseRef: 1 },
+        sort: { createdAt: -1, _id: -1 },
+        skip: 2,
+      }),
+    );
+
+    await drained(records);
+
+    expect(view.find).toHaveBeenCalledWith(
+      { caseRef: SENTINEL },
+      {
+        hint: LINE,
+        maxTimeMS: 4500,
+        readPreference: "secondaryPreferred",
+        projection: asRead({ caseRef: 1 }),
+        sort: asRead({ createdAt: -1, _id: -1 }),
+        skip: 2,
+        limit: 10,
+        allowDiskUse: false,
+        batchSize: 1000,
+        raw: true,
+      },
+    );
+  });
+
+  it("aggregates with its limit as the last stage", async () => {
+    const { records } = await readOf({
+      collection: "cases",
+      op: "aggregate",
+      pipeline: [{ $match: { caseRef: SENTINEL } }],
+      hint: { _id: 1 },
+      limit: 7,
+    });
+
+    await drained(records);
+
+    expect(view.aggregate).toHaveBeenCalledWith(
+      [{ $match: { caseRef: SENTINEL } }, { $limit: 7 }],
+      expect.objectContaining({
+        hint: { _id: 1 },
+        allowDiskUse: false,
+        raw: true,
+        readPreference: "secondaryPreferred",
+      }),
+    );
+  });
+
+  it("refuses a read that fails its checks, reading and auditing nothing", async () => {
+    const error = await errorOf(readOf(find({ hint: undefined })));
+
+    expect(error.output.statusCode).toBe(400);
     expect(error.output.payload).toEqual({
       statusCode: 400,
-      reason: "EXPLORE_QUERY_INVALID",
-    });
-    expect(runPart).not.toHaveBeenCalled();
-    expect(writeAuditEvent).not.toHaveBeenCalled();
-  });
-
-  it("answers a refusal that reached Mongo by its code alone, and audits it", async () => {
-    runPart.mockRejectedValue(refuseQuery("TOO_MANY_TO_COUNT"));
-
-    expect((await failure(ask())).output.payload).toEqual({
-      statusCode: 400,
       reason: "EXPLORE_QUERY_REFUSED",
-      refusal: "TOO_MANY_TO_COUNT",
+      refusal: "HINT",
     });
-    expect(audits()[0]).toMatchObject({
-      status: "failure",
-      details: { outcome: "TOO_MANY_TO_COUNT" },
-    });
+    expect(auditBeforeRead).not.toHaveBeenCalled();
+    expect(readCollection).not.toHaveBeenCalled();
+    expect(exploreReadRooms.running()).toBe(0);
   });
 
-  it("reads for the time GAS has left", async () => {
-    runPart.mockResolvedValue(PART);
+  describe("rooms", () => {
+    it("answers 429 past 8 reads at once on the instance", async () => {
+      const streams = await Promise.all(
+        Array.from({ length: 8 }, () => readOf(find())),
+      );
 
-    const started = Date.now();
+      const error = await errorOf(readOf(find()));
 
-    await ask(query(), 2000);
-
-    const [[, , meter]] = runPart.mock.calls;
-
-    expect(meter.deadline - started).toBeGreaterThanOrEqual(2000);
-    expect(meter.deadline - started).toBeLessThan(2100);
-  });
-
-  it("stops at its next check when GAS gives up", async () => {
-    const stopped = new AbortController();
-
-    runPart.mockImplementation(async (_, __, meter) => {
-      stopped.abort();
-
-      return meter.deadline === 0
-        ? Promise.reject(refuseQuery("TOO_SLOW"))
-        : PART;
-    });
-
-    const error = await failure(
-      exploreQueryUseCase({
-        query: query(),
-        operator: OPERATOR,
-        timeLeftMs: 5000,
-        signal: stopped.signal,
-      }),
-    );
-
-    expect(error.output.payload).toMatchObject({ refusal: "TOO_SLOW" });
-  });
-
-  it("says why a read couldn't be exact", async () => {
-    runPart.mockRejectedValue(
-      refuseQuery("GROUP_NEEDS_EXACT", {
-        why: "NOT_INDEXED",
-        path: BUSINESS,
-      }),
-    );
-
-    expect((await failure(ask())).output.payload).toEqual({
-      statusCode: 400,
-      reason: "EXPLORE_QUERY_REFUSED",
-      refusal: "GROUP_NEEDS_EXACT",
-      detail: { why: "NOT_INDEXED", path: BUSINESS },
-    });
-  });
-
-  it("refuses a second query of the same operator while the first runs", async () => {
-    let finish;
-
-    runPart.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-
-    const first = ask();
-
-    expect((await failure(ask())).output.payload).toEqual({
-      statusCode: 429,
-      reason: "EXPLORE_QUERY_BUSY",
-      refusal: "BUSY",
-    });
-
-    finish(PART);
-    await first;
-  });
-
-  it("refuses a query past the instance's limit, whoever asks", async () => {
-    const finishes = [];
-
-    runPart.mockImplementation(
-      () => new Promise((resolve) => finishes.push(resolve)),
-    );
-
-    const held = ["a", "b"].map((n) =>
-      exploreQueryUseCase({
-        query: query(),
-        operator: { ...OPERATOR, id: `${n}${OPERATOR_ID.slice(1)}` },
-        timeLeftMs: 5000,
-      }),
-    );
-
-    expect((await failure(ask())).output.payload).toEqual({
-      statusCode: 429,
-      reason: "EXPLORE_QUERY_BUSY",
-      refusal: "FULL",
-    });
-
-    await vi.waitFor(() => expect(finishes).toHaveLength(2));
-    finishes.forEach((finish) => finish(PART));
-    await Promise.all(held);
-  });
-
-  it("logs its entry and its finish as one action, naming the source", async () => {
-    runPart.mockResolvedValue(PART);
-
-    await ask();
-
-    expect(logger.info.mock.calls.map(([line]) => line)).toEqual([
-      "Explore query on cases",
-      "Finished: Explore query on cases",
-    ]);
-  });
-
-  const ID = BSON.serialize({ _id: new ObjectId() }).toString("base64");
-
-  const fetchQuery = (overrides = {}) =>
-    query({
-      mode: "documents",
-      documents: { whole: true, id: true, bytes: 1024 },
-      rows: [{ box: "cw.cases", id: ID, at: [] }],
-      ...overrides,
-    });
-
-  it("audits a starts fetch for the starts it sends, logging only their bytes", async () => {
-    const start = BSON.serialize({ grantCode: SENTINEL });
-    const entry = (rest) => ({ box: "cw.cases", id: ID, at: [], ...rest });
-    const fetched = {
-      documents: [
-        entry({
-          start: { doc: start.toString("base64"), cut: true },
-          printed: { bytes: 9000, values: 4 },
-        }),
-        entry({ gone: true }),
-      ],
-    };
-
-    runPart.mockResolvedValue(fetched);
-
-    expect(
-      await ask(
-        fetchQuery({
-          documents: { whole: true, id: true, mode: "starts" },
-          rows: fetched.documents.map(({ box, id, at }) => ({ box, id, at })),
-        }),
-      ),
-    ).toEqual(fetched);
-    expect(audits()[0].details).toMatchObject({
-      resultCount: 1,
-      outcome: "ANSWERED",
-    });
-    expect(logger.info.mock.calls.at(-1)[0]).toBe(
-      `Finished: Explore query on cases, documents.bytes ${start.length}`,
-    );
-    expect(JSON.stringify(logger.info.mock.calls)).not.toContain(SENTINEL);
-  });
-
-  it("audits a starts fetch that answers fewer rows than asked as partial", async () => {
-    const start = BSON.serialize({ grantCode: SENTINEL }).toString("base64");
-    const row = (n) => ({
-      box: "cw.cases",
-      id: BSON.serialize({ _id: n }).toString("base64"),
-      at: [],
-    });
-    const fetched = {
-      documents: [
-        {
-          ...row(1),
-          start: { doc: start, cut: true },
-          printed: { bytes: 9000, values: 4 },
-        },
-      ],
-      ended: "work",
-    };
-
-    runPart.mockResolvedValue(fetched);
-
-    expect(
-      await ask(
-        fetchQuery({
-          documents: { whole: true, id: true, mode: "starts" },
-          rows: [row(1), row(2)],
-        }),
-      ),
-    ).toEqual(fetched);
-    expect(audits()[0].details).toMatchObject({
-      resultCount: 1,
-      outcome: "PARTIAL",
-    });
-  });
-
-  it("audits a documents fetch for the documents it sends, logging only their bytes, joined records included", async () => {
-    const doc = BSON.serialize({ grantCode: SENTINEL });
-    const definition = BSON.serialize({ code: SENTINEL, phases: [] });
-    const entry = (rest) => ({ box: "cw.workflows", id: ID, at: [], ...rest });
-    const fetched = {
-      documents: [
-        entry({
-          doc: doc.toString("base64"),
-          context: { definition: definition.toString("base64") },
-        }),
-        entry({ gone: true, context: null }),
-        entry({ unread: true, context: null }),
-      ],
-    };
-
-    runPart.mockResolvedValue(fetched);
-
-    expect(
-      await ask(
-        fetchQuery({
-          source: "workflows",
-          columns: [{ path: "grantCode" }, { path: "definition.phases" }],
-          where: null,
-          rows: fetched.documents.map(({ box, id, at }) => ({ box, id, at })),
-        }),
-      ),
-    ).toEqual(fetched);
-
-    const [event] = audits();
-
-    expect(event.details).toEqual({
-      security: expect.any(Object),
-      source: "workflows",
-      resultCount: 1,
-      outcome: "ANSWERED",
-    });
-    expect(logger.info.mock.calls.map(([line]) => line)).toEqual([
-      "Explore query on workflows",
-      `Finished: Explore query on workflows, documents.bytes ${doc.length + definition.length}`,
-    ]);
-
-    const recorded = JSON.stringify([event, logger.info.mock.calls]);
-
-    expect(recorded).not.toContain(doc.toString("base64"));
-    expect(recorded).not.toContain(definition.toString("base64"));
-    expect(recorded).not.toContain(ID);
-    expect(recorded).not.toContain("entinel");
-  });
-
-  it.each([
-    [
-      "a row of another source's box",
-      fetchQuery({ rows: [{ box: "cw.outbox", id: ID, at: [] }] }),
-    ],
-    [
-      "an id that isn't the BSON of { _id }",
-      fetchQuery({
-        rows: [
-          {
-            box: "cw.cases",
-            id: BSON.serialize({ x: 1 }).toString("base64"),
-            at: [],
-          },
-        ],
-      }),
-    ],
-    [
-      "positions that don't fit the unwind",
-      fetchQuery({ rows: [{ box: "cw.cases", id: ID, at: [0] }] }),
-    ],
-  ])(
-    "refuses a fetch of %s before reading, writing no audit",
-    async (_, asked) => {
-      const error = await failure(ask(asked));
-
+      expect(error.output.statusCode).toBe(429);
       expect(error.output.payload).toEqual({
-        statusCode: 400,
-        reason: "EXPLORE_QUERY_INVALID",
+        statusCode: 429,
+        reason: "EXPLORE_QUERY_BUSY",
       });
-      expect(runPart).not.toHaveBeenCalled();
-      expect(writeAuditEvent).not.toHaveBeenCalled();
-    },
-  );
 
-  it("passes on any other failure", async () => {
-    runPart.mockRejectedValue(new Error("Explore read failed"));
+      await Promise.all(streams.map(({ records }) => drained(records)));
 
-    expect((await failure(ask())).message).toBe("Explore read failed");
-  });
-});
+      expect(exploreReadRooms.running()).toBe(0);
+      expect((await readOf(count())).count.status).toBe("done");
+    });
 
-const ANSWER = "payload.answers.anyOtherAnswer";
-
-const PATH_AT = {
-  filter: (path) =>
-    query({
-      columns: [{ path: "caseRef" }],
-      where: { path, op: "eq", values: [SENTINEL] },
-    }),
-  projection: (path) =>
-    query({ columns: [{ path: "caseRef" }, { path }], where: null }),
-  aggregate: (path) =>
-    query({ columns: [{ fn: "max", path, as: "most" }], where: null }),
-  group: (path) =>
-    query({
-      mode: "groups",
-      columns: [{ path }, { fn: "count", path: "*" }],
-      where: null,
-      groupBy: { path },
-    }),
-  sort: (path) =>
-    query({
-      columns: [{ path: "caseRef" }],
-      where: null,
-      orderBy: { path, fn: null, desc: true },
-    }),
-  unwind: (path) =>
-    query({
-      columns: [{ path: "caseRef" }],
-      where: null,
-      unwind: [{ path, preserve: true }],
-    }),
-  distinct: (path) =>
-    query({
-      mode: "distinct",
-      columns: [{ path }],
-      where: null,
-      groupBy: { path },
-    }),
-  countDocuments: (path) =>
-    query({
-      mode: "count",
-      columns: [{ fn: "count", path: "*" }],
-      where: { path, op: "filled", values: [] },
-    }),
-  $or: (path) =>
-    query({
-      columns: [{ path: "caseRef" }],
-      where: {
-        any: [
-          { path: "caseRef", op: "eq", values: ["c"] },
-          { not: { path, op: "eq", values: [SENTINEL] } },
-        ],
-      },
-    }),
-};
-
-const refusedFor = async (asked) => {
-  const error = await failure(ask(asked));
-
-  expect(error.output.payload).toEqual({
-    statusCode: 400,
-    reason: "EXPLORE_QUERY_REFUSED",
-    refusal: "PATH_NOT_ALLOWED",
-  });
-  expect(runPart).not.toHaveBeenCalled();
-  expect(writeAuditEvent).not.toHaveBeenCalled();
-  expect(logger.warn).not.toHaveBeenCalled();
-
-  const logged = JSON.stringify(Object.values(logger).map((f) => f.mock));
-
-  expect(logged).not.toContain("secretish");
-  expect(logged).not.toContain("entinel");
-
-  return logged;
-};
-
-describe("exploreQueryUseCase's paths", () => {
-  it.each(Object.keys(PATH_AT))(
-    "reads any answer, named in the %s",
-    async (place) => {
-      runPart.mockResolvedValue(PART);
-
-      expect(await ask(PATH_AT[place](ANSWER))).toEqual(PART);
-    },
-  );
-
-  it.each(Object.keys(PATH_AT))(
-    "refuses a malformed path, named in the %s, reading, auditing and logging nothing of it",
-    async (place) => {
-      await refusedFor(PATH_AT[place]("payload.__proto__.secretish"));
-    },
-  );
-
-  it.each([
-    ["cases", "comments.text", { columns: [{ path: "caseRef" }] }],
-    ["cases", "timeline.createdBy", { columns: [{ path: "caseRef" }] }],
-    ["cases", "payload.bank.secretish", { columns: [{ path: "caseRef" }] }],
-    ["cases", "payload._secretish", { columns: [{ path: "caseRef" }] }],
-    ["cases", "_id", { columns: [{ path: "caseRef" }] }],
-    ["cases", "payload.answers.$schema", { columns: [{ path: "caseRef" }] }],
-    [
-      "workflows",
-      "definition.endpoints.url",
-      { columns: [{ path: "grantCode" }] },
-    ],
-    [
-      "workflows",
-      "definition.externalActions.code",
-      { columns: [{ path: "grantCode" }] },
-    ],
-    [
-      "events",
-      "event.audit.details.security",
-      { columns: [{ path: "eventType" }] },
-    ],
-    ["events", "event.ip", { columns: [{ path: "eventType" }] }],
-    ["events", "claimedBy", { columns: [{ path: "eventType" }] }],
-  ])(
-    "reads %s %s, as nothing stored is withheld",
-    async (source, path, rest) => {
-      runPart.mockResolvedValue(PART);
+    it("answers 429 past 4 reads at once for one query", async () => {
+      const queryId = nextQueryId();
+      const streams = await Promise.all(
+        Array.from({ length: 4 }, () => readOf(find(), { queryId })),
+      );
 
       expect(
-        await ask(
-          query({ source, ...rest, where: { path, op: "filled", values: [] } }),
-        ),
-      ).toEqual(PART);
-    },
-  );
+        (await errorOf(readOf(find(), { queryId }))).output.statusCode,
+      ).toBe(429);
+      expect((await readOf(count())).count.status).toBe("done");
 
-  it("refuses a Query with any malformed path, naming none", async () => {
-    await refusedFor(
-      query({
-        columns: [{ path: "comments.text" }, { path: "payload..secretish" }],
-        where: { path: "payload.$schema", op: "filled", values: [] },
-      }),
-    );
+      streams[0].records.destroy();
+      await new Promise((resolve) => streams[0].records.once("close", resolve));
+
+      expect((await readOf(count(), { queryId })).count.status).toBe("done");
+
+      await Promise.all(
+        streams.slice(1).map(({ records }) => drained(records)),
+      );
+      expect(exploreReadRooms.running()).toBe(0);
+    });
+
+    it("releases a read's room when its audit fails", async () => {
+      auditBeforeRead.mockRejectedValue(new Error("audit down"));
+
+      await expect(readOf(count())).rejects.toThrow("audit down");
+      expect(exploreReadRooms.running()).toBe(0);
+    });
   });
 
-  it.each([
-    ["events", { path: "event.data.payload.answers.woodlandName" }],
-    ["events", { path: "event.data.payload.answers.anyOtherAnswer" }],
-    ["events", { path: "service" }],
-    ["events", { path: "event.data.caseRef" }],
-    ["workflows", { path: "definition.phases.stages.code" }],
-    ["cases", { path: "payload.answers.landParcels.0.areaHa" }],
-    ["cases", { path: "phases.stages.taskGroups.tasks.code" }],
-  ])("reads %s %o", async (source, column) => {
-    runPart.mockResolvedValue(PART);
+  describe("time", () => {
+    it("gives a read only the time left once its audit is written", async () => {
+      auditBeforeRead.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 4000);
+      });
 
-    await ask(query({ source, columns: [column], where: null }));
+      await readOf(count());
 
-    expect(runPart).toHaveBeenCalled();
+      expect(view.countDocuments.mock.calls[0][1].maxTimeMS).toBe(500);
+    });
+
+    it("answers a count timeout, unread, when its audit took all its time", async () => {
+      auditBeforeRead.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 4500);
+      });
+
+      expect(await readOf(count())).toEqual({ count: { status: "timeout" } });
+      expect(view.countDocuments).not.toHaveBeenCalled();
+      expect(exploreReadRooms.running()).toBe(0);
+    });
+
+    it("answers records timeout, sent 0, unread, when its audit took all its time", async () => {
+      auditBeforeRead.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 5000);
+      });
+
+      const { records } = await readOf(find());
+      const answer = await drained(records);
+
+      expect(answer[0]).toBe(0x02);
+      expect(
+        BSON.deserialize(answer.subarray(1), { promoteValues: false }),
+      ).toEqual({
+        status: "timeout",
+        sent: new BSON.Int32(0),
+      });
+      expect(answer.length).toBe(1 + answer.readInt32LE(1));
+      expect(readCollection).not.toHaveBeenCalled();
+      expect(exploreReadRooms.running()).toBe(0);
+    });
+  });
+
+  describe("audit", () => {
+    it("audits a query's collection once, at its first read of it, never what it asked", async () => {
+      const queryId = nextQueryId();
+
+      await readOf(count(), { queryId });
+      await readOf(count(), { queryId });
+      await readOf(count(), { queryId: nextQueryId() });
+
+      expect(auditBeforeRead).toHaveBeenCalledTimes(2);
+      expect(auditBeforeRead.mock.calls[0][0]).toEqual({
+        entities: [
+          {
+            entity: "EXPLORE_COLLECTION",
+            action: "EXPLORE_QUERY",
+            entityid: "cases",
+          },
+        ],
+        details: {
+          security: { actor: OPERATOR },
+          collection: "cases",
+          op: "countDocuments",
+          queryId,
+        },
+        security: { pmccode: "0706" },
+        segregationRef: "admin-explore",
+      });
+      expect(JSON.stringify(auditBeforeRead.mock.calls)).not.toContain(
+        "Sentinel",
+      );
+    });
+
+    it("audits each collection a query reads, once each, with its first read's op", async () => {
+      const queryId = nextQueryId();
+      const scan = (collection) => ({
+        collection,
+        op: "estimatedDocumentCount",
+      });
+
+      await readOf(scan("config_versions"), { queryId });
+      await readOf(scan("workflows"), { queryId });
+      await readOf(scan("config_versions"), { queryId });
+      await readOf(count(), { queryId });
+      await drained((await readOf(find(), { queryId })).records);
+
+      expect(auditBeforeRead).toHaveBeenCalledTimes(3);
+      expect(
+        auditBeforeRead.mock.calls.map(([{ details }]) => [
+          details.queryId,
+          details.collection,
+          details.op,
+        ]),
+      ).toEqual([
+        [queryId, "config_versions", "estimatedDocumentCount"],
+        [queryId, "workflows", "estimatedDocumentCount"],
+        [queryId, "cases", "countDocuments"],
+      ]);
+    });
+
+    it("audits a query's collection again at its next read when its audit failed", async () => {
+      const queryId = nextQueryId();
+
+      auditBeforeRead.mockRejectedValueOnce(new Error("audit down"));
+
+      await expect(readOf(count(), { queryId })).rejects.toThrow();
+      await readOf(count(), { queryId });
+
+      expect(auditBeforeRead).toHaveBeenCalledTimes(2);
+    });
+
+    it("has a concurrent read of a query's collection wait for its first read's audit", async () => {
+      const queryId = nextQueryId();
+      const { promise, resolve } = Promise.withResolvers();
+
+      auditBeforeRead.mockReturnValueOnce(promise);
+
+      const first = readOf(count(), { queryId });
+      const second = readOf(count(), { queryId });
+
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(view.countDocuments).not.toHaveBeenCalled();
+
+      resolve();
+      await Promise.all([first, second]);
+
+      expect(auditBeforeRead).toHaveBeenCalledOnce();
+      expect(view.countDocuments).toHaveBeenCalledTimes(2);
+    });
+
+    it("fails a concurrent read of a query's collection, unread, when its first read's audit fails", async () => {
+      const queryId = nextQueryId();
+      const { promise, reject } = Promise.withResolvers();
+
+      auditBeforeRead.mockReturnValueOnce(promise);
+
+      const first = readOf(count(), { queryId });
+      const second = readOf(find(), { queryId });
+
+      reject(new Error("audit down"));
+
+      await expect(first).rejects.toThrow("audit down");
+      await expect(second).rejects.toThrow("audit down");
+      expect(view.countDocuments).not.toHaveBeenCalled();
+      expect(view.find).not.toHaveBeenCalled();
+      expect(auditBeforeRead).toHaveBeenCalledOnce();
+      expect(exploreReadRooms.running()).toBe(0);
+    });
+
+    it("audits before reading", async () => {
+      auditBeforeRead.mockImplementation(async () => {
+        expect(view.countDocuments).not.toHaveBeenCalled();
+      });
+
+      await readOf(count());
+
+      expect(view.countDocuments).toHaveBeenCalled();
+    });
   });
 });

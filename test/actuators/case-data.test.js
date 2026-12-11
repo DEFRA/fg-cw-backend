@@ -3,7 +3,7 @@ import { env } from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { caseDataResponseSchema } from "../../src/actuators/schemas/case-response.schema.js";
 import { seriesMembersCursor } from "../../src/cases/repositories/case/admin-case-query.js";
-import { RAW_CAP_BYTES } from "../../src/common/explore/stored-document.js";
+import { RAW_CAP_BYTES } from "../../src/common/stored-document.js";
 import {
   caseExistence,
   editInboxPayload,

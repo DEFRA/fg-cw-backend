@@ -7,8 +7,8 @@ export const auditEntities = {
   EVENT: "EVENT",
   // One list the grants admin surface can show, as this service declares it.
   BUCKET: "BUCKET",
-  // One source Explore reads, as the query named it.
-  EXPLORE_SOURCE: "EXPLORE_SOURCE",
+  // One collection Explore reads, as its first read named it.
+  EXPLORE_COLLECTION: "EXPLORE_COLLECTION",
   // A caller of this service's public API: the token rows sharing one name.
   API_CLIENT: "API_CLIENT",
 };
