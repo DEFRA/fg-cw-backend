@@ -386,7 +386,8 @@ const resolveMultipleRefs = ({ path, root, row }) => {
 const isRef = (path) => isRootRef(path) || isRowRef(path);
 export const isRootRef = (path) =>
   typeof path === "string" && path.startsWith("$.");
-const isRowRef = (path) => typeof path === "string" && path.startsWith("@.");
+export const isRowRef = (path) =>
+  typeof path === "string" && path.startsWith("@.");
 const isLiteralRef = (path) =>
   typeof path === "string" &&
   (path.startsWith("\\$.") || path.startsWith("\\@."));

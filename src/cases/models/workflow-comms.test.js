@@ -131,6 +131,26 @@ describe("WorkflowComms", () => {
         '"sbi" must be a valid JSONata expression',
       ],
       [
+        "a recipient that refers to a row",
+        { recipient: "@.email" },
+        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "a JSONata expression that refers to a row",
+        { recipient: "jsonata:@.email" },
+        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "personalisation that refers to a row",
+        { personalisation: { name: "@.applicantName" } },
+        '"personalisation.name" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "personalisation with a JSONata expression that refers to a row",
+        { personalisation: { name: "jsonata:$uppercase(@.applicantName)" } },
+        '"personalisation.name" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
         "personalisation that is an empty path",
         { personalisation: { caseRef: "$." } },
         '"personalisation.caseRef" must be a path into the case ("$." or "jsonata:")',

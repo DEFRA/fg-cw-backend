@@ -3,12 +3,21 @@ import {
   compileJSONataExpression,
   isJSONataExpression,
   isRootRef,
+  isRowRef,
 } from "../../common/resolve-json.js";
 import { validateProps } from "../../common/validation.js";
 import { Code } from "../schemas/task.schema.js";
 
 const checkPath = (value, helpers, { allowText }) => {
+  if (isRowRef(value)) {
+    return helpers.error("casePath.row");
+  }
+
   if (isJSONataExpression(value)) {
+    if (value.includes("@.")) {
+      return helpers.error("casePath.row");
+    }
+
     try {
       compileJSONataExpression(value);
     } catch (error) {
@@ -30,6 +39,8 @@ const messages = {
     '{{#label}} must be a path into the case ("$." or "jsonata:")',
   "casePath.jsonata":
     "{{#label}} must be a valid JSONata expression: {{#reason}}",
+  "casePath.row":
+    '{{#label}} cannot refer to a row ("@."): comms are resolved against the case',
 };
 
 const CasePath = Joi.string()
