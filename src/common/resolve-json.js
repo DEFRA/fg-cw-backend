@@ -384,13 +384,17 @@ const resolveMultipleRefs = ({ path, root, row }) => {
 };
 
 const isRef = (path) => isRootRef(path) || isRowRef(path);
-const isRootRef = (path) => typeof path === "string" && path.startsWith("$.");
+export const isRootRef = (path) =>
+  typeof path === "string" && path.startsWith("$.");
 const isRowRef = (path) => typeof path === "string" && path.startsWith("@.");
 const isLiteralRef = (path) =>
   typeof path === "string" &&
   (path.startsWith("\\$.") || path.startsWith("\\@."));
-const isJSONataExpression = (path) =>
+export const isJSONataExpression = (path) =>
   typeof path === "string" && path.startsWith("jsonata:");
+
+export const compileJSONataExpression = (path) =>
+  jsonata(path.replace("jsonata:", "").replaceAll("@.", "$row."));
 
 const toArray = (value) => {
   if (Array.isArray(value)) {
@@ -414,8 +418,7 @@ const resolveDataRef = async ({ root, path, row }) => {
 
 const evaluateJSONata = async ({ path, root, row }) => {
   try {
-    const expression = path.replace("jsonata:", "").replaceAll("@.", "$row.");
-    const compiledExpression = jsonata(expression);
+    const compiledExpression = compileJSONataExpression(path);
     if (row !== undefined && row !== null) {
       compiledExpression.assign("row", row);
     }

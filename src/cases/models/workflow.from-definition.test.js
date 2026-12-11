@@ -251,6 +251,7 @@ describe("Workflow.fromDefinition", () => {
       '"phases" must be an array',
     ],
     ["no phases", { phases: undefined }, '"phases" is required'],
+    ["comms that are null", { comms: null }, '"comms" must be an array'],
   ])("rejects a definition with %s", (_, overrides, reason) => {
     expect(fromDefinition(definition(overrides))).toThrow(reason);
   });
@@ -399,9 +400,10 @@ describe("Workflow.fromDefinition", () => {
     });
 
     it.each([
-      ["a list", "DRAFT_AGREEMENT_READY", "must be an array"],
-      ["upper case codes", ["draft-agreement-ready"], "fails to match"],
-    ])("rejects sendComms that is not %s", (_, sendComms, reason) => {
+      ["not a list", "DRAFT_AGREEMENT_READY", "must be an array"],
+      ["null", null, "must be an array"],
+      ["not upper case codes", ["draft-agreement-ready"], "fails to match"],
+    ])("rejects sendComms that is %s", (_, sendComms, reason) => {
       expect(fromDefinition(sending(sendComms))).toThrow(reason);
     });
   });

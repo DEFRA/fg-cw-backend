@@ -1,21 +1,29 @@
 import Joi from "joi";
-import jsonata from "jsonata";
+import {
+  compileJSONataExpression,
+  isJSONataExpression,
+  isRootRef,
+} from "../../common/resolve-json.js";
 import { validateProps } from "../../common/validation.js";
 import { Code } from "../schemas/task.schema.js";
 
-const JSONATA_PREFIX = "jsonata:";
+const checkPath = (value, helpers, { allowText }) => {
+  if (isJSONataExpression(value)) {
+    try {
+      compileJSONataExpression(value);
+    } catch (error) {
+      return helpers.error("casePath.jsonata", { reason: error.message });
+    }
 
-const checkJsonata = (value, helpers) => {
-  try {
-    jsonata(value.slice(JSONATA_PREFIX.length));
-  } catch (error) {
-    return helpers.error("casePath.jsonata", { reason: error.message });
+    return value;
   }
 
-  return value;
-};
+  if (isRootRef(value)) {
+    return value === "$." ? helpers.error("casePath.base") : value;
+  }
 
-const isJsonPath = (value) => /^\$\..+/.test(value);
+  return allowText ? value : helpers.error("casePath.base");
+};
 
 const messages = {
   "casePath.base":
@@ -25,27 +33,11 @@ const messages = {
 };
 
 const CasePath = Joi.string()
-  .custom((value, helpers) => {
-    if (value.startsWith(JSONATA_PREFIX)) {
-      return checkJsonata(value, helpers);
-    }
-
-    return isJsonPath(value) ? value : helpers.error("casePath.base");
-  })
+  .custom((value, helpers) => checkPath(value, helpers, { allowText: false }))
   .messages(messages);
 
 const PersonalisationValue = Joi.string()
-  .custom((value, helpers) => {
-    if (value.startsWith(JSONATA_PREFIX)) {
-      return checkJsonata(value, helpers);
-    }
-
-    if (value.startsWith("$.") && !isJsonPath(value)) {
-      return helpers.error("casePath.base");
-    }
-
-    return value;
-  })
+  .custom((value, helpers) => checkPath(value, helpers, { allowText: true }))
   .messages(messages);
 
 // GOV.UK Notify gives its ids as hyphenated UUIDs. Joi's guid() would also

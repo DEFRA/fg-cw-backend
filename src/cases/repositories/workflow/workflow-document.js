@@ -27,7 +27,7 @@ export class WorkflowDocument {
     }
 
     // Only stored for a workflow that defines comms.
-    if (props.comms !== null && props.comms !== undefined) {
+    if (props.comms !== undefined) {
       this.comms = props.comms.map((comms) => new CommsDocument(comms));
     }
   }
