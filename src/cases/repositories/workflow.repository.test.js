@@ -312,6 +312,26 @@ describe("findByCodeAndVersion", () => {
     ).toEqual(["DRAFT_AGREEMENT_READY"]);
   });
 
+  it("reads back stored comms that publishing would now reject", async () => {
+    const workflowDocument = WorkflowDocument.createMock();
+    workflowDocument.comms = [
+      CommsDocument.createMock({
+        notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f",
+        recipient: "jsonata:(",
+      }),
+    ];
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValue(workflowDocument),
+    });
+
+    const result = await findByCodeAndVersion("frps-private-beta", "1.0.0");
+
+    expect(result.findComms("DRAFT_AGREEMENT_READY")).toMatchObject({
+      notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f",
+      recipient: "jsonata:(",
+    });
+  });
+
   it("reads a workflow stored without comms as sending nothing", async () => {
     db.collection.mockReturnValue({
       findOne: vi.fn().mockResolvedValue(WorkflowDocument.createMock()),

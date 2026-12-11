@@ -75,11 +75,27 @@ export class WorkflowComms {
   }
 
   static fromDefinition(definition) {
+    validateProps(
+      definition,
+      WorkflowComms.definitionSchema,
+      `WorkflowComms "${definition?.code}"`,
+    );
+
     return new WorkflowComms(definition);
   }
 }
 
 WorkflowComms.validationSchema = Joi.object({
+  code: Joi.string().required(),
+  notifyTemplateId: Joi.string().required(),
+  recipient: Joi.string().required(),
+  crn: Joi.string().required(),
+  sbi: Joi.string().required(),
+  personalisation: Joi.object().pattern(Joi.string(), Joi.string()).optional(),
+  emailReplyToId: Joi.string().optional(),
+}).label("WorkflowComms");
+
+WorkflowComms.definitionSchema = Joi.object({
   code: Code.required(),
   notifyTemplateId: NotifyId.required(),
   recipient: CasePath.required(),

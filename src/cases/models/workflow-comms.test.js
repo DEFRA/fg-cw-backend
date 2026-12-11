@@ -180,5 +180,25 @@ describe("WorkflowComms", () => {
         'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" is required',
       );
     });
+
+    it.each([
+      [
+        "a template id separated by colons",
+        { notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f" },
+      ],
+      [
+        "a JSONata expression that does not compile",
+        { recipient: "jsonata:(" },
+      ],
+      ["an empty path", { crn: "$." }],
+      ["a lower case code", { code: "draft-agreement-ready" }],
+    ])(
+      "loads stored comms with %s, which publishing would now reject",
+      (_, overrides) => {
+        expect(new WorkflowComms(definition(overrides))).toMatchObject(
+          overrides,
+        );
+      },
+    );
   });
 });
