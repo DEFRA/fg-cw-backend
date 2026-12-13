@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import { WorkflowComms } from "./workflow-comms.js";
+
+const definition = (overrides = {}) => ({
+  code: "DRAFT_AGREEMENT_READY",
+  notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+  recipient: "$.payload.answers.applicant.business.email",
+  crn: "$.payload.identifiers.crn",
+  sbi: "$.payload.identifiers.sbi",
+  personalisation: {
+    caseRef: "$.caseRef",
+    scheme: "Pigs Might Fly",
+  },
+  emailReplyToId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+  ...overrides,
+});
+
+describe("WorkflowComms", () => {
+  describe("fromDefinition", () => {
+    it("builds comms from a published definition", () => {
+      expect(WorkflowComms.fromDefinition(definition())).toEqual(
+        new WorkflowComms(definition()),
+      );
+    });
+
+    it("drops fields it does not know", () => {
+      const comms = WorkflowComms.fromDefinition(
+        definition({ unexpected: "value" }),
+      );
+
+      expect(comms).not.toHaveProperty("unexpected");
+    });
+
+    it("accepts comms without personalisation or a reply-to id", () => {
+      const comms = WorkflowComms.fromDefinition(
+        definition({ personalisation: undefined, emailReplyToId: undefined }),
+      );
+
+      expect(comms.personalisation).toBeUndefined();
+      expect(comms.emailReplyToId).toBeUndefined();
+    });
+
+    it("accepts fixed text and paths as personalisation", () => {
+      expect(() =>
+        WorkflowComms.fromDefinition(
+          definition({
+            personalisation: {
+              scheme: "Pigs Might Fly",
+              price: "$5 per pig",
+              caseRef: "$.caseRef",
+              business: "jsonata:$uppercase($.payload.businessName)",
+            },
+          }),
+        ),
+      ).not.toThrow();
+    });
+
+    it("accepts JSONata expressions as paths into the case", () => {
+      expect(() =>
+        WorkflowComms.fromDefinition(
+          definition({
+            recipient: "jsonata:$.payload.answers.applicant.business.email",
+            crn: "jsonata:$string($.payload.identifiers.crn)",
+          }),
+        ),
+      ).not.toThrow();
+    });
+
+    it("rejects a code that is not upper case", () => {
+      expect(() =>
+        WorkflowComms.fromDefinition(
+          definition({ code: "draft-agreement-ready" }),
+        ),
+      ).toThrow(
+        'Invalid WorkflowComms "draft-agreement-ready": "code" with value',
+      );
+    });
+
+    it.each([
+      [
+        "no template id",
+        { notifyTemplateId: undefined },
+        '"notifyTemplateId" is required',
+      ],
+      [
+        "a template id that is not a UUID",
+        { notifyTemplateId: "not-a-uuid" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id separated by colons",
+        { notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id with no separators",
+        { notifyTemplateId: "5f2b8c4e9d1a4c3b8e7f1a2b3c4d5e6f" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a template id in braces",
+        { notifyTemplateId: "{5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f}" },
+        '"notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      ["no recipient", { recipient: undefined }, '"recipient" is required'],
+      ["no crn", { crn: undefined }, '"crn" is required'],
+      ["no sbi", { sbi: undefined }, '"sbi" is required'],
+      [
+        "a recipient that is not a path into the case",
+        { recipient: "payload.answers.applicant.business.email" },
+        '"recipient" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "a crn that is not a path into the case",
+        { crn: "1234" },
+        '"crn" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "a recipient that is an empty path",
+        { recipient: "$." },
+        '"recipient" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "a recipient that is not a valid JSONata expression",
+        { recipient: "jsonata:(" },
+        '"recipient" must be a valid JSONata expression: Expected ")" before end of expression',
+      ],
+      [
+        "an empty JSONata expression",
+        { sbi: "jsonata:" },
+        '"sbi" must be a valid JSONata expression',
+      ],
+      [
+        "a recipient that refers to a row",
+        { recipient: "@.email" },
+        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "a JSONata expression that refers to a row",
+        { recipient: "jsonata:@.email" },
+        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "personalisation that refers to a row",
+        { personalisation: { name: "@.applicantName" } },
+        '"personalisation.name" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "personalisation with a JSONata expression that refers to a row",
+        { personalisation: { name: "jsonata:$uppercase(@.applicantName)" } },
+        '"personalisation.name" cannot refer to a row ("@."): comms are resolved against the case',
+      ],
+      [
+        "personalisation that is an empty path",
+        { personalisation: { caseRef: "$." } },
+        '"personalisation.caseRef" must be a path into the case ("$." or "jsonata:")',
+      ],
+      [
+        "personalisation that is not a valid JSONata expression",
+        { personalisation: { caseRef: "jsonata:(" } },
+        '"personalisation.caseRef" must be a valid JSONata expression',
+      ],
+      [
+        "personalisation that is not text",
+        { personalisation: { caseRef: 1 } },
+        '"personalisation.caseRef" must be a string',
+      ],
+      [
+        "a reply-to id that is not a UUID",
+        { emailReplyToId: "noreply" },
+        '"emailReplyToId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+      [
+        "a reply-to id separated by colons",
+        { emailReplyToId: "9a8b7c6d:5e4f:4a3b:9c2d:1e0f9a8b7c6d" },
+        '"emailReplyToId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      ],
+    ])("rejects comms with %s", (_, overrides, reason) => {
+      expect(() => WorkflowComms.fromDefinition(definition(overrides))).toThrow(
+        `Invalid WorkflowComms "DRAFT_AGREEMENT_READY": ${reason}`,
+      );
+    });
+
+    it("reports every problem at once", () => {
+      expect(() =>
+        WorkflowComms.fromDefinition(
+          definition({ notifyTemplateId: "not-a-uuid", sbi: undefined }),
+        ),
+      ).toThrow(
+        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx, "sbi" is required',
+      );
+    });
+  });
+
+  describe("constructor", () => {
+    it("validates comms loaded from a stored workflow", () => {
+      expect(
+        () => new WorkflowComms(definition({ notifyTemplateId: undefined })),
+      ).toThrow(
+        'Invalid WorkflowComms "DRAFT_AGREEMENT_READY": "notifyTemplateId" is required',
+      );
+    });
+
+    it.each([
+      [
+        "a template id separated by colons",
+        { notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f" },
+      ],
+      [
+        "a JSONata expression that does not compile",
+        { recipient: "jsonata:(" },
+      ],
+      ["an empty path", { crn: "$." }],
+      ["a lower case code", { code: "draft-agreement-ready" }],
+    ])(
+      "loads stored comms with %s, which publishing would now reject",
+      (_, overrides) => {
+        expect(new WorkflowComms(definition(overrides))).toMatchObject(
+          overrides,
+        );
+      },
+    );
+  });
+});

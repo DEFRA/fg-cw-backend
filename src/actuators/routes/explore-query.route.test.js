@@ -1,59 +1,36 @@
-import { BSON, ObjectId } from "mongodb";
-import http from "node:http";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { Readable } from "node:stream";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asGas, serverFor } from "../../../test/helpers/case-route-server.js";
 import { OPERATOR_ID, OPERATOR_NAME } from "../../../test/helpers/operator.js";
 import { logger } from "../../common/logger.js";
-import { CASE_READER_CLIENT } from "../../common/require-case-reader.js";
-import { MAX_TIME_MS } from "../explore/limits.js";
 import { exploreQueryUseCase } from "../use-cases/explore-query.use-case.js";
 import { exploreQueryRoute } from "./explore-query.route.js";
 
-vi.mock("../use-cases/explore-query.use-case.js", async (importOriginal) => ({
-  ...(await importOriginal()),
-  exploreQueryUseCase: vi.fn(),
-}));
+vi.mock("../use-cases/explore-query.use-case.js");
 vi.mock("../../common/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+const QUERY_ID = "0b6f2c3e-8d4a-4f5b-9c1d-2e3f4a5b6c7d";
 const SENTINEL = "Sentinel Farm 4417";
 
-const QUERY = {
-  v: 4,
-  source: "cases",
-  mode: "rows",
-  columns: [{ path: "caseRef" }],
-  where: {
-    path: "payload.answers.applicant.business.name",
-    op: "regex",
-    values: [{ pattern: SENTINEL, flags: "i" }],
-  },
-  unwind: [],
-  groupBy: null,
-  orderBy: null,
-  limit: 50,
-  positions: null,
+const READ = {
+  collection: "cases",
+  op: "find",
+  filter: { caseRef: SENTINEL },
+  hint: { _id: 1 },
+  limit: 10,
 };
 
-const testOn = (path) => ({
-  ...QUERY,
-  where: { path, op: "eq", values: [SENTINEL] },
-});
+const asGasReading = (headers = {}) =>
+  asGas({
+    "x-explore-protocol": "1",
+    "x-explore-query-id": QUERY_ID,
+    "x-explore-time-left-ms": "4500",
+    ...headers,
+  });
 
-const PART = { read: "exact", boxes: [], groups: null };
-
-const asGasWithTime = () => asGas({ "x-explore-time-left-ms": "4500" });
-
-const post = async (payload, headers = asGasWithTime()) =>
+const post = async (payload, headers = asGasReading()) =>
   (await serverFor(exploreQueryRoute)).inject({
     method: "POST",
     url: "/actuators/explore/query",
@@ -61,358 +38,240 @@ const post = async (payload, headers = asGasWithTime()) =>
     payload,
   });
 
+const REFUSED = {
+  statusCode: 400,
+  reason: "EXPLORE_QUERY_REFUSED",
+  refusal: "INVALID",
+};
+
 beforeEach(() => {
-  exploreQueryUseCase.mockResolvedValue(PART);
+  exploreQueryUseCase.mockResolvedValue({
+    count: { status: "done", count: 3 },
+  });
 });
 
 describe("exploreQueryRoute", () => {
-  it("passes the Query and the operator, and answers its part never to be stored", async () => {
-    const response = await post(QUERY);
+  it("is a POST on the public API, its body at most 4 MiB", () => {
+    expect(exploreQueryRoute.method).toBe("POST");
+    expect(exploreQueryRoute.path).toBe("/actuators/explore/query");
+    expect(exploreQueryRoute.options.auth).toBe("public-api");
+    expect(exploreQueryRoute.options.payload.maxBytes).toBe(4 * 1024 * 1024);
+  });
+
+  it("passes the read, the operator, the query and the time left", async () => {
+    const response = await post({ ...READ, op: "countDocuments" });
 
     expect(response.statusCode).toBe(200);
-    expect(response.result).toEqual(PART);
+    expect(response.result).toEqual({ status: "done", count: 3 });
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(exploreQueryUseCase).toHaveBeenCalledWith({
-      query: QUERY,
+      body: { ...READ, op: "countDocuments" },
       operator: { id: OPERATOR_ID, name: OPERATOR_NAME },
+      queryId: QUERY_ID,
       timeLeftMs: 4500,
-      signal: expect.any(AbortSignal),
     });
   });
 
-  it.each([
-    ["an unknown version", { ...QUERY, v: 1 }],
-    ["a v2 Query", { ...QUERY, v: 2 }],
-    ["a v3 Query", { ...QUERY, v: 3 }],
-    ["v1's field names", { ...QUERY, columns: [{ field: "ref" }] }],
-    ["v1's answers", { ...QUERY, answers: {} }],
-    ["an operator as a key", { ...QUERY, where: { $where: SENTINEL } }],
-    ["an operator as a path", testOn("$where")],
-    ["a lone $ in a path", testOn("payload.$")],
-    ["an all-positional path", testOn("phases.$[].code")],
-    ["a positional path", testOn("phases.$.code")],
-    ["a malformed path", testOn("payload..Sentinel Farm")],
-    ["a prototype key in a path", testOn("payload.__proto__.x")],
-    [
-      "an ObjectId not in lower case hex",
-      {
-        ...QUERY,
-        where: {
-          path: "_id",
-          op: "eq",
-          values: [{ oid: "6741A0C2E4B0F1A2B3C4D5E6" }],
-        },
-      },
-    ],
-    [
-      "a pattern over 64 characters",
-      {
-        ...QUERY,
-        where: {
-          ...QUERY.where,
-          values: [{ pattern: SENTINEL.repeat(4), flags: "" }],
-        },
-      },
-    ],
-    [
-      "an object as a value",
-      {
-        ...QUERY,
-        where: { ...testOn("caseRef").where, values: [{ x: SENTINEL }] },
-      },
-    ],
-    [
-      "a value over 200 characters",
-      { ...QUERY, where: { ...QUERY.where, values: [SENTINEL.repeat(20)] } },
-    ],
-  ])(
-    "refuses %s as EXPLORE_QUERY_INVALID, logging no value",
-    async (_, payload) => {
-      const response = await post(payload);
+  it("takes more time left than Caseworking gives, for the use case to cap", async () => {
+    await post(READ, asGasReading({ "x-explore-time-left-ms": "60000" }));
 
-      expect(response.statusCode).toBe(400);
-      expect(response.result).toEqual({
-        statusCode: 400,
-        reason: "EXPLORE_QUERY_INVALID",
-      });
-      expect(exploreQueryUseCase).not.toHaveBeenCalled();
-      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("Sentinel");
-    },
-  );
-
-  it.each([
-    ["a boolean", true],
-    ["null", null],
-    ["a date", { date: "2026-11-01" }],
-    ["a number", 4.5],
-  ])("passes %s as a value", async (_, value) => {
-    const response = await post({
-      ...QUERY,
-      where: { path: "closed", op: "eq", values: [value] },
-    });
-
-    expect(response.statusCode).toBe(200);
+    expect(exploreQueryUseCase.mock.calls[0][0].timeLeftMs).toBe(60_000);
   });
 
-  it.each([
-    ["_id in the filter", testOn("_id")],
-    ["_id as a column", { ...QUERY, columns: [{ path: "_id" }] }],
-    [
-      "_id as the sort",
-      { ...QUERY, orderBy: { path: "_id", fn: null, desc: true } },
-    ],
-    [
-      "an ObjectId as a value",
-      {
-        ...QUERY,
-        where: {
-          path: "_id",
-          op: "in",
-          values: [
-            { oid: "6741a0c2e4b0f1a2b3c4d5e6" },
-            { oid: "6741a0c2e4b0f1a2b3c4d5e7" },
-          ],
-        },
-      },
-    ],
-    [
-      "an ObjectId as a range's bound",
-      {
-        ...QUERY,
-        where: {
-          path: "_id",
-          op: "gte",
-          values: [{ oid: "6741a0c2e4b0f1a2b3c4d5e6" }],
-        },
-      },
-    ],
-    ["a $ key after the first segment", testOn("payload.answers.$schema")],
-    ["a path once denied", testOn("payload.bank.SentinelFarm")],
-    ["the timeline", testOn("timeline.createdBy")],
-  ])("passes a Query with %s", async (_, payload) => {
-    const response = await post(payload);
-
-    expect(response.statusCode).toBe(200);
-    expect(exploreQueryUseCase.mock.calls[0][0].query).toEqual(payload);
-  });
-
-  it.each([
-    ["no time left", asGas()],
-    [
-      "more time left than Caseworking ever reads for",
-      asGas({ "x-explore-time-left-ms": String(MAX_TIME_MS + 1) }),
-    ],
-  ])("refuses a request that says %s", async (_, headers) => {
-    const response = await post(QUERY, headers);
-
-    expect(response.statusCode).toBe(400);
-    expect(response.result.reason).toBe("EXPLORE_QUERY_INVALID");
-    expect(exploreQueryUseCase).not.toHaveBeenCalled();
-  });
-
-  it("refuses a request that names no operator", async () => {
-    const response = await post(QUERY, { "x-test-client": CASE_READER_CLIENT });
-
-    expect(response.statusCode).toBe(400);
-  });
-});
-
-const idOf = (hex) =>
-  BSON.serialize({ _id: ObjectId.createFromHexString(hex) }).toString("base64");
-
-const ID = idOf("6741a0c2e4b0f1a2b3c4d5e6");
-const OTHER = idOf("6741a0c2e4b0f1a2b3c4d5e7");
-
-const DOCUMENTS = {
-  ...QUERY,
-  mode: "documents",
-  documents: { whole: true, id: true, bytes: 80 },
-  rows: [{ box: "cw.cases", id: ID, at: [] }],
-};
-
-const docOf = (text) => BSON.serialize({ a: text }).toString("base64");
-
-const fetched = (doc, id = ID) => ({ box: "cw.cases", id, at: [], doc });
-
-describe("exploreQueryRoute's documents fetch", () => {
-  it("passes a fetch of 5,000 rows of the longest ids", async () => {
-    const rows = Array.from({ length: 5000 }, () => ({
-      box: `cw.${"a".repeat(61)}`,
-      id: "A".repeat(1400),
-      at: [2 ** 31, 2 ** 31, 2 ** 31, 2 ** 31],
-    }));
-
+  it("streams records as octet-stream, never stored", async () => {
     exploreQueryUseCase.mockResolvedValue({
-      documents: rows.map((row, n) => ({
-        ...row,
-        ...(n === 0 ? { gone: true } : { unread: true }),
-      })),
+      records: Readable.from([Buffer.of(1, 2, 3)], { objectMode: false }),
     });
 
-    const response = await post({ ...DOCUMENTS, rows, limit: 5000 });
+    const response = await post(READ, asGasReading());
 
     expect(response.statusCode).toBe(200);
-    expect(exploreQueryUseCase.mock.calls[0][0].query.rows).toHaveLength(5000);
+    expect(response.headers["content-type"]).toBe("application/octet-stream");
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.rawPayload).toEqual(Buffer.of(1, 2, 3));
   });
 
   it.each([
+    ["no query id", { "x-explore-query-id": undefined }],
     [
-      "with no allowance",
-      { ...DOCUMENTS, documents: { whole: true, id: true } },
+      "a query id in upper case",
+      { "x-explore-query-id": QUERY_ID.toUpperCase() },
     ],
-    ["with no rows", { ...DOCUMENTS, rows: undefined }],
-    [
-      "of more rows than an answer holds",
-      {
-        ...DOCUMENTS,
-        rows: Array.from({ length: 5001 }, () => DOCUMENTS.rows[0]),
-        limit: 5000,
-      },
-    ],
-    [
-      "of more rows than its limit",
-      { ...DOCUMENTS, rows: [DOCUMENTS.rows[0], DOCUMENTS.rows[0]], limit: 1 },
-    ],
-    [
-      "from a box id over 64 characters",
-      {
-        ...DOCUMENTS,
-        rows: [{ ...DOCUMENTS.rows[0], box: `cw.${"a".repeat(62)}` }],
-      },
-    ],
-    ["rows outside a fetch", { ...QUERY, rows: DOCUMENTS.rows }],
-  ])("refuses a Query asking for documents %s", async (_, payload) => {
-    const response = await post(payload);
+    ["a query id that is not a UUID", { "x-explore-query-id": "query-1" }],
+    ["no time left", { "x-explore-time-left-ms": undefined }],
+    ["no time at all", { "x-explore-time-left-ms": "0" }],
+    ["a time that is not a whole number", { "x-explore-time-left-ms": "1.5" }],
+    ["no operator", { "x-actor-id": undefined }],
+  ])("refuses %s as INVALID", async (_, headers) => {
+    const response = await post(READ, asGasReading(headers));
 
     expect(response.statusCode).toBe(400);
-    expect(response.result.reason).toBe("EXPLORE_QUERY_INVALID");
+    expect(response.result).toEqual(REFUSED);
     expect(exploreQueryUseCase).not.toHaveBeenCalled();
   });
 
-  it("answers the documents it was asked for, within the bytes it may send", async () => {
-    const answer = { documents: [fetched(docOf("x".repeat(20)))] };
-
-    exploreQueryUseCase.mockResolvedValue(answer);
-
-    const response = await post(DOCUMENTS);
-
-    expect(response.statusCode).toBe(200);
-    expect(response.result).toEqual(answer);
-  });
-
-  it("answers a first document larger than the bytes it may send, held whole", async () => {
-    const answer = { documents: [fetched(docOf("x".repeat(200)))] };
-
-    exploreQueryUseCase.mockResolvedValue(answer);
-
-    const response = await post({
-      ...DOCUMENTS,
-      documents: { ...DOCUMENTS.documents, bytes: 1 },
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.result).toEqual(answer);
-  });
-
-  const TWO = {
-    ...DOCUMENTS,
-    rows: [DOCUMENTS.rows[0], { box: "cw.cases", id: OTHER, at: [] }],
-  };
-  const small = fetched(docOf("x".repeat(20)));
-  const other = fetched(docOf("z".repeat(20)), OTHER);
-  const unread = { ...fetched(undefined, OTHER), unread: true };
-
-  it("answers a row let go unread past the bytes it may send", async () => {
-    const answer = { documents: [small, unread] };
-
-    exploreQueryUseCase.mockResolvedValue(answer);
-
-    expect((await post(TWO)).result).toEqual(answer);
-  });
-
-  it("answers a row too large to make", async () => {
-    const answer = {
-      documents: [small, { ...fetched(undefined, OTHER), tooLarge: true }],
-    };
-
-    exploreQueryUseCase.mockResolvedValue(answer);
-
-    expect((await post(TWO)).result).toEqual(answer);
-  });
-
   it.each([
+    ["no protocol", { "x-explore-protocol": undefined }],
+    ["protocol 2", { "x-explore-protocol": "2" }],
+    ["protocol 0", { "x-explore-protocol": "0" }],
     [
-      "more bytes than it may send",
-      [small, fetched(docOf("y".repeat(40)), OTHER)],
+      "another protocol and no query id",
+      { "x-explore-protocol": "2", "x-explore-query-id": undefined },
     ],
-    ["fewer entries than rows asked", [small]],
-    ["more entries than rows asked", [small, other, other]],
-    ["an entry for another row", [small, { ...other, at: [0] }]],
-    ["the rows in another order", [other, small]],
-    ["a later note", [small, { ...fetched(undefined, OTHER), later: 10 }]],
-    [
-      "the first row asked unread",
-      [{ ...fetched(undefined), unread: true }, other],
-    ],
-    ["a document with a note", [small, { ...other, gone: true }]],
-    ["a too large row with a document", [small, { ...other, tooLarge: true }]],
-    ["a document that isn't BSON", [small, fetched("bm90IGJzb24=", OTHER)]],
-  ])("never answers %s", async (_, documents) => {
-    exploreQueryUseCase.mockResolvedValue({ documents });
+  ])("refuses %s as PROTOCOL", async (_, headers) => {
+    const response = await post(READ, asGasReading(headers));
 
-    expect((await post(TWO)).statusCode).toBe(500);
+    expect(response.statusCode).toBe(400);
+    expect(response.result).toEqual({ ...REFUSED, refusal: "PROTOCOL" });
+    expect(exploreQueryUseCase).not.toHaveBeenCalled();
   });
 
-  it("answers one entry for each row asked, in its order", async () => {
-    const answer = { documents: [small, other] };
-
-    exploreQueryUseCase.mockResolvedValue(answer);
-
-    expect((await post(TWO)).result).toEqual(answer);
-  });
-});
-
-describe("exploreQueryRoute over a real socket", () => {
-  let live;
-
-  beforeAll(async () => {
-    live = await serverFor(exploreQueryRoute);
-    live.settings.port = 0;
-    await live.start();
-  });
-
-  afterAll(() => live.stop());
-
-  it("stops the part when GAS drops the connection after sending the query", async () => {
-    let stoppedAt = null;
-
-    exploreQueryUseCase.mockImplementation(
-      ({ signal }) =>
-        new Promise((resolve) => {
-          signal.addEventListener("abort", () => {
-            stoppedAt = Date.now();
-            resolve(PART);
-          });
-        }),
+  it("refuses a body of another protocol as PROTOCOL", async () => {
+    const response = await post(
+      { ...READ, op: "distinct" },
+      asGasReading({ "x-explore-protocol": "2" }),
     );
 
-    const request = http.request({
-      host: "127.0.0.1",
-      port: live.info.port,
-      method: "POST",
-      path: "/actuators/explore/query",
-      headers: { ...asGasWithTime(), "content-type": "application/json" },
+    expect(response.result).toEqual({ ...REFUSED, refusal: "PROTOCOL" });
+  });
+
+  it.each([
+    ["a source", { source: "cases" }],
+    ["no collection", { collection: undefined }],
+    ["another op", { op: "distinct" }],
+    ["a write", { op: "insertOne" }],
+    ["an unknown field", { allowDiskUse: true }],
+    ["a maxTimeMS of its own", { maxTimeMS: 60_000 }],
+    ["a read preference of its own", { readPreference: "primary" }],
+    ["no limit", { limit: undefined }],
+    ["a limit as text", { limit: "10" }],
+    ["a fractional limit", { limit: 1.5 }],
+    ["a skip as text", { skip: "1" }],
+    ["no filter on find", { filter: undefined }],
+    ["a filter that is a list", { filter: [] }],
+    ["a pipeline on find", { pipeline: [{ $match: {} }] }],
+    ["a preview with a field on find", { preview: { field: "d" } }],
+    ["a preview of false on find", { preview: false }],
+  ])("refuses a find with %s as INVALID", async (_, overrides) => {
+    const response = await post({ ...READ, ...overrides });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.result).toEqual(REFUSED);
+    expect(exploreQueryUseCase).not.toHaveBeenCalled();
+  });
+
+  const COUNT = { ...READ, op: "countDocuments" };
+  const ESTIMATE = {
+    collection: "config_versions",
+    op: "estimatedDocumentCount",
+  };
+  const AGGREGATE = {
+    collection: "cases",
+    op: "aggregate",
+    pipeline: [{ $match: {} }],
+    hint: { _id: 1 },
+    limit: 5,
+  };
+
+  it.each([
+    ["a count with a projection", { ...COUNT, projection: { a: 1 } }],
+    ["a count with a sort", { ...COUNT, sort: { a: 1 } }],
+    ["a count with a skip", { ...COUNT, skip: 1 }],
+    ["a count with a preview", { ...COUNT, preview: true }],
+    ["a count with no limit", { ...COUNT, limit: undefined }],
+    ["an estimate with a filter", { ...ESTIMATE, filter: {} }],
+    ["an estimate with a hint", { ...ESTIMATE, hint: { _id: 1 } }],
+    ["an estimate with a limit", { ...ESTIMATE, limit: 1 }],
+    ["an aggregate with a filter", { ...AGGREGATE, filter: {} }],
+    ["an aggregate with no pipeline", { ...AGGREGATE, pipeline: undefined }],
+    ["an aggregate with no stage", { ...AGGREGATE, pipeline: [] }],
+    [
+      "an aggregate with 21 stages",
+      { ...AGGREGATE, pipeline: Array(21).fill({ $match: {} }) },
+    ],
+    ["an aggregate with a skip", { ...AGGREGATE, skip: 1 }],
+    ["an aggregate with a projection", { ...AGGREGATE, projection: {} }],
+    ["an aggregate with no limit", { ...AGGREGATE, limit: undefined }],
+    ["an aggregate with a preview of true", { ...AGGREGATE, preview: true }],
+    ["an aggregate with a preview of no field", { ...AGGREGATE, preview: {} }],
+    [
+      "an aggregate with a preview of a path",
+      { ...AGGREGATE, preview: { field: "d.x" } },
+    ],
+  ])("refuses %s as INVALID", async (_, payload) => {
+    const response = await post(payload);
+
+    expect(response.statusCode).toBe(400);
+    expect(response.result).toEqual(REFUSED);
+  });
+
+  it.each([
+    ["a count", COUNT],
+    ["an estimate", ESTIMATE],
+    ["an aggregate with a preview", { ...AGGREGATE, preview: { field: "d" } }],
+    ["a find with a preview", { ...READ, preview: true, skip: 0 }],
+  ])("passes %s", async (_, payload) => {
+    expect((await post(payload)).statusCode).toBe(200);
+  });
+
+  it("refuses a body over 4 MiB as too large", async () => {
+    const response = await post({
+      ...READ,
+      filter: { caseRef: { $in: ["x".repeat(4 * 1024 * 1024)] } },
     });
 
-    request.on("error", () => {});
-    request.end(JSON.stringify(QUERY));
-    await vi.waitFor(() => expect(exploreQueryUseCase).toHaveBeenCalled());
+    expect(response.statusCode).toBe(413);
+  });
 
-    const droppedAt = Date.now();
+  it("logs a refusal by its code alone, never a value", async () => {
+    await post({ ...READ, limit: SENTINEL });
 
-    request.destroy();
-    await vi.waitFor(() => expect(stoppedAt).not.toBeNull());
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("Sentinel");
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain("Sentinel");
+  });
 
-    expect(stoppedAt - droppedAt).toBeLessThan(200);
+  it("destroys the records once GAS has gone", async () => {
+    let destroyed = false;
+    const records = new Readable({
+      read() {},
+      destroy(error, callback) {
+        destroyed = true;
+        callback(error);
+      },
+    });
+
+    exploreQueryUseCase.mockResolvedValue({ records });
+
+    const server = await serverFor(exploreQueryRoute);
+
+    await server.start();
+
+    try {
+      const { port } = server.info;
+      const http = await import("node:http");
+
+      await new Promise((resolve) => {
+        const request = http.request(
+          {
+            port,
+            method: "POST",
+            path: "/actuators/explore/query",
+            headers: { ...asGasReading(), "content-type": "application/json" },
+          },
+          (response) => {
+            response.once("data", () => {});
+            request.destroy();
+            setTimeout(resolve, 50);
+          },
+        );
+
+        request.end(JSON.stringify(READ));
+        records.push(Buffer.of(1));
+      });
+    } finally {
+      await server.stop();
+    }
+
+    expect(destroyed).toBe(true);
   });
 });

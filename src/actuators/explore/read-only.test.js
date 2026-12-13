@@ -2,19 +2,18 @@ import { BSON, Collection, Db } from "mongodb";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
-import { presentHashes } from "../../../scripts/shared-explore.js";
-import { READS, readOnly } from "../../common/explore/read-only.js";
+import { describe, expect, it } from "vitest";
+import { SHARED } from "../../../scripts/shared-files.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-const VIEW = "common/explore/read-only.js";
+const VIEW = "common/read-only.js";
 const ENGINE = "common/buckets/engine.js";
 const MONGO_CLIENT = "common/mongo-client.js";
 const AUDIT = "common/audited-read.js";
 
-// The service files that register Explore's routes and sources.
-const REGISTERING = ["actuators/index.js", "cases/index.js"];
+// The service file that registers Explore's route.
+const REGISTERING = ["actuators/index.js"];
 
 const methodsOf = (prototype) =>
   Object.getOwnPropertyNames(prototype).filter(
@@ -85,14 +84,14 @@ const exploreFiles = readdirSync(SRC, { recursive: true })
   .map((path) => path.split("\\").join("/"))
   .filter(isExplore);
 
-const sharedFiles = [...presentHashes().keys()]
-  .map((path) => `common/${path}`)
+const sharedFiles = [...SHARED.buckets.files]
+  .map((name) => `common/buckets/${name}`)
   .filter(isScanned);
 
 const bucketsFiles = sharedFiles.filter((path) => !isExplore(path));
 
 // Tests seed and spy on collections, so only what runs is scanned.
-const scanned = [...new Set([...exploreFiles, ...sharedFiles])];
+const scanned = [...new Set([VIEW, ...exploreFiles, ...sharedFiles])];
 
 const IMPORT =
   /\b(?:import|export)\s+(?:([^;"]*?)\s+from\s+)?"([^"]+)"|\bimport\s*\(|\brequire\s*\(/g;
@@ -236,23 +235,26 @@ const reachesMongo = (imports, path, seen = new Set()) =>
     (seen.add(path),
     imports.get(path).some((next) => reachesMongo(imports, next, seen))));
 
-const cursorStub = () => ({
-  toArray: vi.fn(),
-  close: vi.fn(),
-  [Symbol.asyncIterator]: vi.fn(),
-});
-
 describe("Explore reads only", () => {
   it("scans every Explore file and every buckets file it shares", () => {
     const registered = REGISTERING.flatMap(importsOf)
       .map(({ from }) => from)
       .filter((from) => from && isExplore(from));
 
-    expect(registered.length).toBeGreaterThanOrEqual(5);
+    expect(registered).toEqual(["actuators/routes/explore-query.route.js"]);
     expect(scanned).toEqual(
-      expect.arrayContaining([VIEW, ENGINE, ...registered, ...sharedFiles]),
+      expect.arrayContaining([
+        VIEW,
+        ENGINE,
+        "actuators/explore/query-check.js",
+        "actuators/explore/record-stream.js",
+        "actuators/explore/collections.js",
+        "actuators/use-cases/explore-query.use-case.js",
+        ...registered,
+        ...sharedFiles,
+      ]),
     );
-    expect(scanned.length).toBeGreaterThan(35);
+    expect(scanned.length).toBeGreaterThanOrEqual(20);
   });
 
   it("calls no write method", () => {
@@ -303,26 +305,5 @@ describe("Explore reads only", () => {
         (path) => path !== AUDIT && reachesMongo(imports, path),
       ),
     ).toEqual([]);
-  });
-
-  it("exposes only reads, each reading only through its own method", async () => {
-    const collection = Object.fromEntries(
-      COLLECTION_METHODS.map((name) => [name, vi.fn(() => cursorStub())]),
-    );
-    const view = readOnly(collection);
-
-    expect(Object.keys(view).toSorted()).toEqual(READS.toSorted());
-    expect(READS.filter((name) => WRITES.includes(name))).toEqual([]);
-
-    for (const name of READS) {
-      vi.clearAllMocks();
-      await view[name]([]);
-
-      expect(
-        COLLECTION_METHODS.filter(
-          (method) => collection[method].mock.calls.length,
-        ),
-      ).toEqual([name]);
-    }
   });
 });

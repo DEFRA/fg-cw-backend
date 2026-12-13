@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   RAW_CAP_BYTES,
   readStoredDocuments,
-} from "../../common/explore/stored-document.js";
+} from "../../common/stored-document.js";
 import { db } from "../../common/mongo-client.js";
 import { paginate } from "../../common/paginate.js";
 import { Case } from "../models/case.js";
@@ -32,7 +32,7 @@ import {
 import { CaseDocument } from "./case/case-document.js";
 
 vi.mock("../../common/mongo-client.js");
-vi.mock("../../common/explore/stored-document.js", async (importOriginal) => ({
+vi.mock("../../common/stored-document.js", async (importOriginal) => ({
   ...(await importOriginal()),
   readStoredDocuments: vi.fn(),
 }));

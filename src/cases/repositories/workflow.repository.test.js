@@ -2,6 +2,8 @@ import Boom from "@hapi/boom";
 import { MongoServerError } from "mongodb";
 import { describe, expect, it, vi } from "vitest";
 import { db } from "../../common/mongo-client.js";
+import { Position } from "../models/position.js";
+import { WorkflowComms } from "../models/workflow-comms.js";
 import { WorkflowEndpoint } from "../models/workflow-endpoint.js";
 import { Workflow } from "../models/workflow.js";
 import { createRoleFilter } from "../use-cases/create-role-filter.js";
@@ -19,6 +21,7 @@ import {
   storedWorkflowPipeline,
   WORKFLOW_NAMES_PROJECTION,
 } from "./workflow/admin-workflow-query.js";
+import { CommsDocument } from "./workflow/comms-document.js";
 import { WorkflowDocument } from "./workflow/workflow-document.js";
 
 vi.mock("../../common/mongo-client.js");
@@ -54,6 +57,29 @@ describe("save", () => {
     );
 
     expect(insertOne.mock.calls[0][0].endpoints).toEqual([{ ...endpoint }]);
+  });
+
+  it("stores only the comms fields the workflow knows about", async () => {
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true });
+    db.collection.mockReturnValue({ insertOne });
+    const comms = CommsDocument.createMock();
+
+    await save(
+      Workflow.createMock({
+        comms: [new WorkflowComms({ ...comms, unexpected: "not stored" })],
+      }),
+    );
+
+    expect(insertOne.mock.calls[0][0].comms).toEqual([{ ...comms }]);
+  });
+
+  it("stores no comms for a workflow that defines none", async () => {
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true });
+    db.collection.mockReturnValue({ insertOne });
+
+    await save(Workflow.createMock());
+
+    expect(insertOne.mock.calls[0][0]).not.toHaveProperty("comms");
   });
 
   it("throws Boom.conflict when a workflow with the same code exists", async () => {
@@ -262,6 +288,64 @@ describe("findByCodeAndVersion", () => {
     const result = await findByCodeAndVersion("frps-private-beta", "1.0.0");
 
     expect(result.endpoints).toEqual([WorkflowEndpoint.createMock()]);
+  });
+
+  it("reads comms and the comms a transition sends back", async () => {
+    const workflowDocument = WorkflowDocument.createMock();
+    workflowDocument.comms = [CommsDocument.createMock()];
+    workflowDocument.phases[0].stages[0].statuses[0].transitions[0].sendComms =
+      ["DRAFT_AGREEMENT_READY"];
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValue(workflowDocument),
+    });
+
+    const result = await findByCodeAndVersion("frps-private-beta", "1.0.0");
+
+    expect(result.findComms("DRAFT_AGREEMENT_READY")).toEqual(
+      new WorkflowComms(CommsDocument.createMock()),
+    );
+    expect(
+      result.getTransitionForTargetPosition(
+        Position.from("PHASE_1:STAGE_1:STATUS_1"),
+        Position.from("PHASE_1:STAGE_1:STATUS_2"),
+      ).sendComms,
+    ).toEqual(["DRAFT_AGREEMENT_READY"]);
+  });
+
+  it("reads back stored comms that publishing would now reject", async () => {
+    const workflowDocument = WorkflowDocument.createMock();
+    workflowDocument.comms = [
+      CommsDocument.createMock({
+        notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f",
+        recipient: "jsonata:(",
+      }),
+    ];
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValue(workflowDocument),
+    });
+
+    const result = await findByCodeAndVersion("frps-private-beta", "1.0.0");
+
+    expect(result.findComms("DRAFT_AGREEMENT_READY")).toMatchObject({
+      notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f",
+      recipient: "jsonata:(",
+    });
+  });
+
+  it("reads a workflow stored without comms as sending nothing", async () => {
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValue(WorkflowDocument.createMock()),
+    });
+
+    const result = await findByCodeAndVersion("frps-private-beta", "1.0.0");
+
+    expect(result.comms).toBeUndefined();
+    expect(
+      result.getTransitionForTargetPosition(
+        Position.from("PHASE_1:STAGE_1:STATUS_1"),
+        Position.from("PHASE_1:STAGE_1:STATUS_2"),
+      ).sendComms,
+    ).toBeUndefined();
   });
 
   it("returns null when no workflow is found", async () => {

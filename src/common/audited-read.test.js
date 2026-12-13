@@ -1,7 +1,7 @@
 import Boom from "@hapi/boom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { auditStatus } from "./audit-constants.js";
-import { auditedRead } from "./audited-read.js";
+import { auditBeforeRead, auditedRead } from "./audited-read.js";
 import { logger } from "./logger.js";
 import { withTransaction } from "./with-transaction.js";
 import { writeAuditEvent } from "./write-audit-event.js";
@@ -87,5 +87,25 @@ describe("auditedRead", () => {
     expect(logger.error).toHaveBeenCalledWith(
       "Read FAILURE audit event not written",
     );
+  });
+});
+
+describe("auditBeforeRead", () => {
+  it("commits a SUCCESS audit in its own transaction", async () => {
+    await auditBeforeRead(audit);
+
+    expect(withTransaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxCommitTimeMS: 500,
+    });
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      { ...audit, status: auditStatus.SUCCESS },
+      "the-session",
+    );
+  });
+
+  it("fails when the audit is not written", async () => {
+    writeAuditEvent.mockRejectedValue(new Error("not written"));
+
+    await expect(auditBeforeRead(audit)).rejects.toThrow("not written");
   });
 });

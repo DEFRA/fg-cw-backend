@@ -94,13 +94,6 @@ nothing else.** A domain module that reached into a context would tie every
 other context to that one, which is the coupling moving it out of `common` was
 meant to end. Every module may enter it; it enters no module.
 
-`explore/` in a module - what Explore may read of that module's records:
-`src/cases/explore/` declares the `cases` and `workflows` sources and
-`src/events/explore/` the `events` source. Each imports its own module and
-`src/common/` and nothing else, and is registered at startup like a bucket.
-The actuators' Explore support (`src/actuators/explore/`: the limits and
-the sources as registered) reads them only through that registry. See [Explore](#explore).
-
 `src/cases/events/` - the per-context folder holding published event shapes -
 is a different thing that shares a word: one context's outbound vocabulary,
 rather than the shared meaning of the stores themselves.
@@ -492,73 +485,87 @@ the admin's Overview.
 
 ### Explore
 
-fg-gas-backend's Explore answers support queries across both services, and
-asks this service for its part of a query on its sources (`cases`,
-`workflows` and `events`, the inbox and outbox). Each is declared by the
-module that owns its records, in that module's `explore/` folder
-(`src/cases/explore/`, `src/events/explore/`), and registered at startup
-by the cases plugin with `registerExploreSource`
-(`src/common/explore-sources/registry.js`), as it registers its buckets.
-The actuators read them only through that registry: `src/actuators/explore/`
-resolves each source's buckets and holds the limits.
-`src/actuators/explore/sources.test.js` lists the paths every source
-suggests, so a change to them shows there. Every stored field of every
-record in these sources may be read. Explore only ever reads: its code is
-handed a collection only through `src/common/explore/read-only.js`, which
-has only a collection's reads, takes only their read options and refuses a
-pipeline with `$out` or `$merge`. `src/actuators/explore/read-only.test.js`
-checks the view's methods and scans the code statically: every file under
-`src` whose path names explore, and the shared `src/common/buckets/` files.
-It fails on a driver write method named as a property, a string or a
+fg-gas-backend runs Explore's whole engine and defines everything about it,
+Caseworking's sources included: it plans and evaluates every query, and asks
+this service only to run single, checked reads of its own records
+([`docs/explore-query-contract.md` in fg-gas-backend](https://github.com/DEFRA/fg-gas-backend/blob/main/docs/explore-query-contract.md),
+protocol 1). Caseworking keeps no copy of the engine and describes nothing
+to it. It keeps only its allow list, `src/actuators/explore/collections.js`:
+the collections Explore may read and the index keys a read may hint on each.
+
+| Collection        | Read                                         |
+| ----------------- | -------------------------------------------- |
+| `cases`           | through an index                             |
+| `outbox`, `inbox` | through an index                             |
+| `config_versions` | without a hint (`scan`), or through an index |
+| `workflows`       | without a hint (`scan`), or by `_id`         |
+
+Every listed index is one a migration builds from a bucket;
+`collections.test.js` checks each key is well formed and is exactly what
+that bucket's migration builds, so a bucket index changed without the list
+fails there. Nothing is checked at start-up. `{ _id: 1 }` is always allowed
+besides. `src/actuators/explore/query-check.js` holds how a hint and a sort
+compare with those keys. Every stored field of every record in these
+collections may be read.
+
+Explore only ever reads: its code is handed a collection only through
+`src/common/read-only.js`, which has only a collection's reads, takes only
+their read options and refuses a pipeline with a write stage.
+`src/actuators/explore/read-only.test.js` checks the view's methods and
+scans the code statically: every file under `src` whose path names explore,
+the view, and the `src/common/buckets/` files pinned with fg-gas-backend. It
+fails on a driver write method named as a property, a string or a
 destructured name, and on a write stage. Outside the view and the buckets
 files it also fails on `db.collection`, a dynamic import, an import of
 `mongo-client.js`, of `mongodb` beyond its BSON types or of the buckets
 engine beyond its pure helpers, and `readStoredValues` called without the
 view; and on an Explore file importing a module that reaches Mongo, the
 audit aside.
-fg-gas-backend's tests check the shared reader's reads as they run.
-`src/common/explore/stored-document.js` is the one part of it read outside
-Explore: it reads a record as stored, its own bytes and its stored size,
-through the same read-only view. The cases repository reads a case's whole
-document for `include=document` with it, and the clients' access-token
-repository each token's row, its hash masked by Mongo.
-`src/clients/models/masked-hash.js` checks a row's bytes with
-`src/common/explore/bson-bytes.js`, so no whole hash leaves this service; the
-mask and that check stay the clients module's.
-`src/common/explore/` is the same code
-as fg-gas-backend's: the Query rules, the path grammar, the planner and the
-reader. Its tests run in fg-gas-backend, and `SHARED.sha256` pins each file
-to that copy, and each `src/common/buckets/` file it imports, directly or
-through another; this service's read timeout comes from
-`src/common/read-timeout.js`. Two routes serve fg-gas-backend, and only that
-client:
 
-- `GET /actuators/explore/sources` - its sources: each one's paths with
-  their types, indexes and known values (`_id` among them, an ObjectId read
-  through the `_id` index on cases and events).
-- `POST /actuators/explore/query` - this service's part of one Query: rows per
-  box, or the groups it counted. A cell shows an object, other than a name,
-  inline as text, every field of it; with documents asked for, a row also
-  carries its record's typed `_id`, unwind positions and BSON size. In the
-  `documents` mode it answers each row fg-gas-backend asks for (no
-  more than its limit, at most 5,000), by box and `_id`, in order: its
-  document exactly as stored (raw BSON in base64), or that it is gone, too
-  large to make, or unread past the bytes it is told it may send. Asked for
-  starts, it answers the rows in order up to the first it ran out of time or
-  work before, and says which in `ended`. An event's
-  comes with its service and box, and a workflow version's with its
-  definition, as stored or as projected, when the query names a path in it;
-  the bytes allowed count both. A fetch whose rows name another source's box,
-  an id that isn't `{ _id }` or positions that don't fit its unwind is refused
-  before any read. It takes the operator headers and `x-explore-time-left-ms`
-  (at most 10,000), and reads for no longer from when it arrived. A Query that
-  fails its rules, a malformed path or a projected `$` key among them, is
-  refused `400 EXPLORE_QUERY_INVALID`, and a second one of the same operator
-  while the first runs `429`. Each part is audited as `EXPLORE_QUERY` with the
-  operator, the source, the outcome and the rows found (for a `documents`
-  fetch, the documents sent), never what was asked; a fetch logs only the
-  bytes of the documents and joined records it sent. A refusal is logged as
-  one info line naming its reason, with no stack.
+`src/common/stored-document.js` reads a record as stored, its own bytes and
+its stored size, through the same read-only view. The cases repository reads
+a case's whole document for `include=document` with it, and the clients'
+access-token repository each token's row, its hash masked by Mongo.
+`src/clients/models/masked-hash.js` checks a row's bytes with
+`src/common/raw-bson/bson-bytes.js`, so no whole hash leaves this service;
+the mask and that check stay the clients module's. `src/common/raw-bson/`
+also holds `document-start.js`, which cuts a record to its preview; both
+files, and their tests, are fg-gas-backend's files at the same paths,
+whose output is part of the contract, and
+`src/common/raw-bson/SHARED.sha256` pins them to that copy
+(`npm run shared:hash`). The `src/common/buckets/` files Caseworking's list
+pages share with fg-gas-backend are pinned to its copy by
+`src/common/buckets/SHARED.sha256` (`npm run shared:hash`). One route serves fg-gas-backend, and only that client:
+
+- `POST /actuators/explore/query` - one MongoDB read GAS's engine plans
+  (`find`, `countDocuments`, `estimatedDocumentCount` or `aggregate`), checked
+  and run as [`docs/explore-query-contract.md` in fg-gas-backend](https://github.com/DEFRA/fg-gas-backend/blob/main/docs/explore-query-contract.md)
+  says: `x-explore-protocol: 1` (else `PROTOCOL`), a listed collection
+  (`COLLECTION`), a listed index or `{ _id: 1 }` as its hint, absent only on
+  a `scan` collection, which alone may be counted with
+  `estimatedDocumentCount` (`HINT`), a sort only of the hint's last keys, all
+  in the index's directions or all reversed (`SORT`), a limit of 1 to 20,001
+  and a skip of at most 4,999 (`LIMITS`), and every `$` key at every depth on
+  the allowlist for its place (`src/actuators/explore/allowlist.js`), with
+  `$group` only as a pipeline's one stage, `{ _id: "$<path>" }`, and no
+  pattern, code or `$$` variable but `$$ROOT` (`OPERATOR`); anything else
+  malformed is `INVALID`. A refusal is `400 EXPLORE_QUERY_REFUSED` with its
+  code alone, nothing read or audited. Caseworking appends `{ $limit }` to a
+  pipeline and sets `maxTimeMS` (what is left of the lesser of the time GAS
+  has left and 10,000 once the read's audit is written; with nothing left it
+  answers `timeout` unread), `secondaryPreferred`, `allowDiskUse: false` and
+  `raw: true` itself. A count answers JSON (`{ status, count }`); records
+  stream as mongod's own bytes (or, with `preview`, their preview envelopes:
+  `doc`, `truncated`, `quotedKey`, `size`, `valueCount`), each framed by a tag
+  byte, ending in one status record with `sent` (`done`, `limit`, `tooBig`
+  past 32 MiB, `timeout`, `mongoError` with mongod's code alone, or
+  `ownerError`). The stream reads only as GAS takes it, and its cursor is
+  closed on mongod when GAS goes. At most 8 reads run at once on an instance
+  and 4 for one query (`429 EXPLORE_QUERY_BUSY`). Each query is audited as
+  `EXPLORE_QUERY` once per collection it reads, at its first read of that
+  collection here, with the operator, collection, op and query id, never
+  what it asked; every read of the collection waits for that audit, and
+  each read's outcome is logged.
 
 ### Case actuators
 

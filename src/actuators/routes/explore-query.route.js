@@ -1,49 +1,52 @@
 import { operatorOf } from "../../common/actor-header.js";
 import { clientGoneSignal } from "../../common/client-gone.js";
-import { checkPart } from "../../common/explore/large-answers.js";
 import {
-  MAX_QUERY_BYTES,
-  querySchema,
-} from "../../common/explore/query-schema.js";
-import {
-  exploreFailAction,
-  safeResponseFailAction,
-} from "../../common/validation.js";
-import { exploreHeaders } from "../schemas/operator-headers.schema.js";
+  READ_BODY_BYTES,
+  exploreQueryFailAction,
+  exploreQueryHeaders,
+  exploreQueryPayload,
+} from "../schemas/explore-query-request.schema.js";
 import { exploreQueryUseCase } from "../use-cases/explore-query.use-case.js";
 
-// A POST, so what a query asks for travels in the body, never in a logged URL.
+// One read of GAS's Explore engine on Caseworking's records, answered as
+// mongod answered it: a count as JSON, records as a stream of raw BSON frames
+// ending in a status record (fg-gas-backend's explore-query-contract.md,
+// protocol 1).
 export const exploreQueryRoute = {
   method: "POST",
   path: "/actuators/explore/query",
   options: {
     description:
-      "This service's part of one Explore query: rows per box, the groups it counted, or the documents of the rows asked for.",
+      "One checked, capped, read-only MongoDB read for GAS's Explore engine: a count, or the records as raw BSON.",
     auth: "public-api",
     tags: ["api", "public-api"],
     plugins: {
       "hapi-swagger": { security: [{ serviceToken: [] }] },
     },
     cache: { otherwise: "no-store" },
-    // Every mode takes a fetch's bound: hapi reads the body before its mode.
-    payload: { maxBytes: MAX_QUERY_BYTES },
+    payload: { maxBytes: READ_BODY_BYTES },
     validate: {
-      headers: exploreHeaders,
-      payload: querySchema,
-      failAction: exploreFailAction,
-    },
-    response: {
-      schema: (part, { context }) =>
-        checkPart(part, { query: context.payload }),
-      failAction: safeResponseFailAction,
+      headers: exploreQueryHeaders,
+      payload: exploreQueryPayload,
+      failAction: exploreQueryFailAction,
     },
   },
-  handler(request) {
-    return exploreQueryUseCase({
-      query: request.payload,
+  async handler(request, h) {
+    const answer = await exploreQueryUseCase({
+      body: request.payload,
       operator: operatorOf(request),
+      queryId: request.headers["x-explore-query-id"],
       timeLeftMs: request.headers["x-explore-time-left-ms"],
-      signal: clientGoneSignal(request),
     });
+
+    if (answer.count) {
+      return answer.count;
+    }
+
+    clientGoneSignal(request).addEventListener("abort", () =>
+      answer.records.destroy(),
+    );
+
+    return h.response(answer.records).type("application/octet-stream");
   },
 };

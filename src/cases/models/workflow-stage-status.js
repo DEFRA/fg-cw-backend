@@ -1,5 +1,6 @@
 import Joi from "joi";
 import { validateProps } from "../../common/validation.js";
+import { Code } from "../schemas/task.schema.js";
 import { Position } from "./position.js";
 import { WorkflowTransition } from "./workflow-transition.js";
 
@@ -53,6 +54,11 @@ WorkflowStageStatus.definitionSchema = Joi.object({
         action: Joi.object({ code: Joi.string().required() })
           .unknown()
           .allow(null),
+        sendComms: Joi.array()
+          .items(Code)
+          .unique()
+          .messages({ "array.unique": '{{#label}} repeats "{{#value}}"' })
+          .optional(),
       }).unknown(),
     )
     .unique("action.code", { ignoreUndefined: true })
