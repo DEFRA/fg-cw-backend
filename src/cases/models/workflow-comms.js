@@ -56,15 +56,6 @@ const PersonalisationValue = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: true }))
   .messages(messages);
 
-// Who the grants comms orchestrator sends to: the business, the customer or
-// both. The values come from the publisher package, so this rule matches the
-// orchestrator's schema.
-export const CommsRecipient = Object.freeze({
-  SBI: RECIPIENT_SBI,
-  CRN: RECIPIENT_CRN,
-  BOTH: RECIPIENT_BOTH,
-});
-
 // GOV.UK Notify gives its ids as hyphenated UUIDs. Joi's guid() would also
 // accept colons, no separators and braces, so a mistyped id could get through.
 export const NotifyId = Joi.string()
@@ -115,8 +106,11 @@ WorkflowComms.validationSchema = Joi.object({
 WorkflowComms.definitionSchema = Joi.object({
   code: Code.required(),
   notifyTemplateId: NotifyId.required(),
+  // Who the grants comms orchestrator sends to: the business, the customer or
+  // both. The values come from the publisher package, so this rule matches the
+  // orchestrator's schema.
   recipient: Joi.string()
-    .valid(...Object.values(CommsRecipient))
+    .valid(RECIPIENT_SBI, RECIPIENT_CRN, RECIPIENT_BOTH)
     .required(),
   crn: CasePath.required(),
   sbi: CasePath.required(),
