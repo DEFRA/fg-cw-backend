@@ -63,6 +63,13 @@ const applicationChecks = {
         },
       ],
     },
+    group: {
+      header: [{ component: "heading", text: "Check SBI $.group.key.sbi" }],
+      assignedToLabel: "Assigned to",
+      data: { caseRef: { text: "@.caseRef" } },
+      headings: { caseRef: "Case ID" },
+      columns: { caseRef: [{ component: "text", text: "@.text" }] },
+    },
   },
 };
 
@@ -215,6 +222,51 @@ describe("viewDedupeListUseCase", () => {
         ],
       },
     });
+  });
+
+  it("formats the total grant value as money inside the hint's text", async () => {
+    loadCaseTypeWorkflow.mockResolvedValue(
+      createWorkflow({
+        data: {
+          details: {
+            sbi: "@.key.sbi",
+            applicationsCount: "jsonata:$count(@.cases)",
+            totalGrantValue:
+              "jsonata:$sum(@.cases.payload.answers.grantAmount)",
+          },
+        },
+        columns: {
+          details: [
+            {
+              component: "paragraph",
+              classes: "govuk-hint govuk-!-margin-bottom-0",
+              items: [
+                { text: "@.applicationsCount applications, " },
+                { text: "@.totalGrantValue", format: "money" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    findCasesAtStage.mockResolvedValue([
+      kase("1", "900000001", 400000, "2026-01-01T00:00:00.000Z"),
+      kase("2", "900000001", 11500, "2026-01-02T00:00:00.000Z"),
+    ]);
+
+    const { data } = await viewDedupeListUseCase(command);
+
+    expect(data.table.rows).toEqual([
+      [
+        [
+          {
+            component: "paragraph",
+            classes: "govuk-hint govuk-!-margin-bottom-0",
+            items: [{ text: "2 applications, " }, { text: "£411,500" }],
+          },
+        ],
+      ],
+    ]);
   });
 
   it("sorts ascending when configured", async () => {

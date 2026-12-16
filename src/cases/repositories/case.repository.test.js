@@ -8,6 +8,7 @@ import {
 import { db } from "../../common/mongo-client.js";
 import { paginate } from "../../common/paginate.js";
 import { Case } from "../models/case.js";
+import { Position } from "../models/position.js";
 import { TimelineEvent } from "../models/timeline-event.js";
 import {
   caseExists,
@@ -308,9 +309,17 @@ describe("findCasesAtStage", () => {
     const _id = new ObjectId();
     const createdAt = new Date("2026-01-02T03:04:05.000Z");
     const payload = { identifiers: { sbi: "900000001" } };
-    const toArray = vi
-      .fn()
-      .mockResolvedValue([{ _id, caseRef: "CASE-1", payload, createdAt }]);
+    const toArray = vi.fn().mockResolvedValue([
+      {
+        _id,
+        caseRef: "CASE-1",
+        payload,
+        createdAt,
+        currentPhase: "PHASE_PRE_AWARD",
+        currentStage: "STAGE_REVIEW_APPLICATION",
+        currentStatus: "APPLICATION_RECEIVED",
+      },
+    ]);
     const find = vi.fn().mockReturnValue({ toArray });
     db.collection.mockReturnValue({ find });
 
@@ -330,7 +339,15 @@ describe("findCasesAtStage", () => {
         currentStatus: { $nin: ["APPLICATION_WITHDRAWN"] },
       },
       {
-        projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
+        projection: {
+          _id: 1,
+          caseRef: 1,
+          payload: 1,
+          createdAt: 1,
+          currentPhase: 1,
+          currentStage: 1,
+          currentStatus: 1,
+        },
       },
     );
     expect(cases).toEqual([
@@ -339,6 +356,11 @@ describe("findCasesAtStage", () => {
         caseRef: "CASE-1",
         payload,
         createdAt: "2026-01-02T03:04:05.000Z",
+        position: new Position({
+          phaseCode: "PHASE_PRE_AWARD",
+          stageCode: "STAGE_REVIEW_APPLICATION",
+          statusCode: "APPLICATION_RECEIVED",
+        }),
       },
     ]);
   });

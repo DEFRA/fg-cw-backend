@@ -27,14 +27,22 @@ const checkScope = (workflow, { pageId, scope }) => {
     : undefined;
 };
 
-const checkColumnsHaveData = ({ pageId, configuration }) => {
-  const missing = Object.keys(configuration.columns).find(
-    (key) => !Object.hasOwn(configuration.data, key),
-  );
+const checkColumnsHaveData = (pageId, { columns, data }, field = "") => {
+  const missing = Object.keys(columns).find((key) => !Object.hasOwn(data, key));
 
   return missing
-    ? `page "${pageId}" columns.${missing} has no matching data.${missing}`
+    ? `page "${pageId}" ${field}columns.${missing} has no matching ${field}data.${missing}`
     : undefined;
+};
+
+const checkBackLinksComplete = ({ pageId, group }) => {
+  const index = group.header.findIndex(
+    (item) => item.component === "back-link" && !(item.text && item.href),
+  );
+
+  return index === -1
+    ? undefined
+    : `page "${pageId}" group.header[${index}] back-link needs a text and an href`;
 };
 
 const checkGroupKeysUnique = ({ pageId, groupKeyNames: names }) => {
@@ -52,7 +60,9 @@ const crossCheck = (workflow, pageId, page) => {
 
   return (
     checkScope(workflow, dedupePage) ??
-    checkColumnsHaveData(dedupePage) ??
+    checkColumnsHaveData(pageId, dedupePage.configuration) ??
+    checkColumnsHaveData(pageId, dedupePage.group, "group.") ??
+    checkBackLinksComplete(dedupePage) ??
     checkGroupKeysUnique(dedupePage)
   );
 };

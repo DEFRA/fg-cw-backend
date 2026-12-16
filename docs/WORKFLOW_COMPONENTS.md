@@ -157,3 +157,55 @@ Use `template` to render reusable component fragments defined in top-level workf
   ]
 }
 ```
+
+## Back Link Component
+
+Use `back-link` for a link back to the previous page, above a page's heading. The frontend renders it with the GOV.UK `govukBackLink` component.
+
+### Properties
+
+- `component`: must be `"back-link"`
+- `text`: the link text
+- `href`: the address it links to, often a value the page supplies, such as `$.listHref` on a dedupe group page
+
+On a dedupe page's `group.header`, a `back-link` without `text` or `href` is rejected when the workflow is built.
+
+### Example
+
+```json
+{
+  "component": "back-link",
+  "text": "Back to application checks",
+  "href": "$.listHref"
+}
+```
+
+## Formats
+
+A component with `text` can set `format` to show its value formatted. An unknown format, or a value the format cannot handle, logs a warning and shows the value as it is.
+
+### `money`
+
+Shows an amount in whole units with thousands separators, in pounds by default. Give another currency by its code.
+
+| Format       | Value   | Shows     |
+| ------------ | ------- | --------- |
+| `money`      | `68900` | `£68,900` |
+| `money(EUR)` | `68900` | `€68,900` |
+
+```json
+{ "component": "text", "text": "@.value", "format": "money" }
+```
+
+## References inside text
+
+A `$.` or `@.` reference can sit inside text, including with other characters stuck to it. A reference that resolves to nothing is left out; the rest of the text, including a trailing space, is kept.
+
+| Text                       | Row                     | Shows              |
+| -------------------------- | ----------------------- | ------------------ |
+| `"SBI @.sbi"`              | `{ "sbi": 900000001 }`  | `SBI 900000001`    |
+| `"E:@.easting"`            | `{ "easting": 513820 }` | `E:513820`         |
+| `"@.score%"`               | `{ "score": 95 }`       | `95%`              |
+| `"@.count applications, "` | `{ "count": 5 }`        | `5 applications, ` |
+
+A text that is only a reference, such as `"@.amount"`, gives the value as it is, so a number stays a number. Escape a reference with `\` to show it literally, for example `"\\$.caseRef"`.

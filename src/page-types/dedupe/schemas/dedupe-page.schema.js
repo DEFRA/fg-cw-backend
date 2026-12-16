@@ -1,6 +1,32 @@
 import Joi from "joi";
 import { DEDUPE_PAGE_TYPE } from "../models/dedupe-page.js";
 
+const sortSchema = Joi.array().items(
+  Joi.object({
+    value: Joi.string().required(),
+    order: Joi.string().valid("ascending", "descending").required(),
+  }),
+);
+
+const dataSchema = Joi.object()
+  .pattern(Joi.string(), Joi.object())
+  .min(1)
+  .required();
+
+const columnsSchema = Joi.object()
+  .pattern(Joi.string(), Joi.array().items(Joi.object()).min(1))
+  .min(1)
+  .required();
+
+const groupSchema = Joi.object({
+  header: Joi.array().items(Joi.object()).min(1).required(),
+  assignedToLabel: Joi.string().required(),
+  sort: sortSchema,
+  data: dataSchema,
+  headings: Joi.object().pattern(Joi.string(), Joi.string()).required(),
+  columns: columnsSchema,
+});
+
 const dedupeConfigurationSchema = Joi.object({
   content: Joi.object({
     description: Joi.string().required(),
@@ -27,17 +53,10 @@ const dedupeConfigurationSchema = Joi.object({
     )
     .min(1)
     .required(),
-  sort: Joi.array().items(
-    Joi.object({
-      value: Joi.string().required(),
-      order: Joi.string().valid("ascending", "descending").required(),
-    }),
-  ),
-  data: Joi.object().pattern(Joi.string(), Joi.object()).min(1).required(),
-  columns: Joi.object()
-    .pattern(Joi.string(), Joi.array().items(Joi.object()).min(1))
-    .min(1)
-    .required(),
+  sort: sortSchema,
+  data: dataSchema,
+  columns: columnsSchema,
+  group: groupSchema.required(),
 });
 
 export const dedupePageSchema = Joi.object({

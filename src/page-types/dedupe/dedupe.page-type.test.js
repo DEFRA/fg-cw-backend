@@ -32,6 +32,18 @@ const dedupePage = (configOverrides = {}) => ({
     columns: {
       details: [{ component: "url", href: "@.groupHref", text: "@.sbi" }],
     },
+    group: {
+      header: [
+        { component: "back-link", text: "Back", href: "$.listHref" },
+        { component: "heading", text: "Check SBI $.group.key.sbi" },
+      ],
+      assignedToLabel: "Assigned to",
+      data: { caseRef: { text: "@.caseRef", href: "@.caseHref" } },
+      headings: { caseRef: "Case ID" },
+      columns: {
+        caseRef: [{ component: "url", text: "@.text", href: "@.href" }],
+      },
+    },
     ...configOverrides,
   },
 });
@@ -101,6 +113,7 @@ describe("dedupePageType", () => {
     ["groupBy", '"pages.application-checks.configuration.groupBy" is required'],
     ["data", '"pages.application-checks.configuration.data" is required'],
     ["columns", '"pages.application-checks.configuration.columns" is required'],
+    ["group", '"pages.application-checks.configuration.group" is required'],
   ])("rejects a dedupe page with no %s", (block, reason) => {
     const page = dedupePage();
     delete page.configuration[block];
@@ -178,6 +191,53 @@ describe("dedupePageType", () => {
     expect(fromDefinition(page)).toThrow(
       'page "application-checks" columns.total has no matching data.total',
     );
+  });
+
+  it.each(["header", "assignedToLabel", "data", "headings", "columns"])(
+    "rejects a group with no %s",
+    (block) => {
+      const page = dedupePage();
+      delete page.configuration.group[block];
+
+      expect(fromDefinition(page)).toThrow(
+        `"pages.application-checks.configuration.group.${block}" is required`,
+      );
+    },
+  );
+
+  it("rejects a group header that is not a list of components", () => {
+    const page = dedupePage();
+    page.configuration.group.header = { component: "heading" };
+
+    expect(fromDefinition(page)).toThrow(
+      '"pages.application-checks.configuration.group.header" must be an array',
+    );
+  });
+
+  it("rejects a group column with no matching group data", () => {
+    const page = dedupePage();
+    page.configuration.group.columns.score = [
+      { component: "text", text: "@.value" },
+    ];
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": page "application-checks" group.columns.score has no matching group.data.score',
+    );
+  });
+
+  it.each(["text", "href"])("rejects a back-link with no %s", (field) => {
+    const page = dedupePage();
+    delete page.configuration.group.header[0][field];
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": page "application-checks" group.header[0] back-link needs a text and an href',
+    );
+  });
+
+  it("gives the group's sort as none when it sets none", () => {
+    const [dedupe] = fromDefinition(dedupePage())().typedPages();
+
+    expect(dedupe.group.sort).toEqual([]);
   });
 
   it("rejects groupBy entries whose key names clash", () => {

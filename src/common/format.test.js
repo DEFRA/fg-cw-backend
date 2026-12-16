@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyFormat, formatFunctions, parseFormatString } from "./format.js";
+import { logger } from "./logger.js";
 
 describe("formatFunctions", () => {
   describe("formatDate", () => {
@@ -217,5 +218,33 @@ describe("applyFormat", () => {
 
     // Restore original function
     formatFunctions.formatDate = originalFormatDate;
+  });
+
+  describe("money", () => {
+    it.each([
+      [68900, "£68,900"],
+      [411500, "£411,500"],
+      ["68900", "£68,900"],
+    ])("shows %s in whole pounds as %s", (value, expected) => {
+      expect(applyFormat(value, "money")).toBe(expected);
+    });
+
+    it("shows another currency given by its code", () => {
+      expect(applyFormat(68900, "money(EUR)")).toBe("€68,900");
+    });
+
+    it.each(["", null, "not a number"])(
+      "warns and shows %s as it is when it is not a number",
+      (value) => {
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+        expect(applyFormat(value, "money")).toBe(value);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("money needs a number"),
+        );
+
+        warn.mockRestore();
+      },
+    );
   });
 });

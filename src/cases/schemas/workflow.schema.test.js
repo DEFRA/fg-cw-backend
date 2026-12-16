@@ -38,6 +38,13 @@ describe("workflowSchema", () => {
           groupBy: [{ label: "SBI", value: "$case.payload.identifiers.sbi" }],
           data: { details: { sbi: "@.key.sbi" } },
           columns: { details: [{ component: "text", text: "@.sbi" }] },
+          group: {
+            header: [{ component: "heading", text: "Check SBI" }],
+            assignedToLabel: "Assigned to",
+            data: { caseRef: { text: "@.caseRef" } },
+            headings: { caseRef: "Case ID" },
+            columns: { caseRef: [{ component: "text", text: "@.text" }] },
+          },
         },
       };
 
