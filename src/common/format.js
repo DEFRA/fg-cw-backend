@@ -19,10 +19,10 @@ export const formatFunctions = {
       : "No",
 
   money: (value, currency = "GBP") => {
-    const amount = value === "" || value === null ? NaN : Number(value);
+    const amount = value === "" || value === null ? Number.NaN : Number(value);
 
     if (!Number.isFinite(amount)) {
-      throw new Error(`money needs a number, got "${value}"`);
+      throw new TypeError(`money needs a number, got "${value}"`);
     }
 
     return new Intl.NumberFormat("en-GB", {

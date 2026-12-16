@@ -372,12 +372,12 @@ const AFFIXED_REF =
 const matchAffixedRef = (word) => {
   const match = word.match(AFFIXED_REF);
 
-  if (!match || (!match[1] && !match[3])) {
+  if (!match) {
     return null;
   }
 
   const [, prefix, ref, suffix] = match;
-  return { prefix, ref, suffix };
+  return prefix || suffix ? { prefix, ref, suffix } : null;
 };
 
 const containsRef = (word) => isRef(word) || matchAffixedRef(word) !== null;
