@@ -185,7 +185,7 @@ create_standard_topic "cw__sns__audit_topic_arn" & pids+=($!)
 
 # Standard (non-FIFO) topic for customer comms requests to the grants comms
 # orchestrator. Its envelope has no room for a MessageGroupId.
-create_standard_topic "cw__sns__comms_request" & pids+=($!)
+create_standard_topic "caseworking_comms_request" & pids+=($!)
 
 for pid in "${pids[@]}"; do
   if ! wait "$pid"; then

@@ -183,7 +183,7 @@ export const config = convict({
       commsRequestTopicArn: {
         doc: "ARN of the SNS topic to publish customer comms requests to the grants comms orchestrator",
         format: String,
-        default: "arn:aws:sns:eu-west-2:000000000000:cw__sns__comms_request",
+        default: "arn:aws:sns:eu-west-2:000000000000:caseworking_comms_request",
         env: "CW__SNS__COMMS_REQUEST_TOPIC_ARN",
       },
     },
