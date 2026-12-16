@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { DedupePage } from "./dedupe-page.js";
+
+const kase = (id, createdAt, identifiers) => ({
+  _id: id,
+  caseRef: `CASE-${id}`,
+  createdAt,
+  payload: { identifiers },
+});
+
+const page = (
+  groupBy = [{ label: "SBI", value: "$case.payload.identifiers.sbi" }],
+) =>
+  DedupePage.from("application-checks", {
+    title: "Application checks",
+    pageType: "dedupe",
+    configuration: {
+      scope: {
+        phase: "PRE_AWARD",
+        stage: "REVIEW",
+        excludeStatuses: ["WITHDRAWN"],
+      },
+      groupBy,
+    },
+  });
+
+describe("DedupePage", () => {
+  it("knows a dedupe page by its pageType", () => {
+    expect(DedupePage.isDedupePage({ pageType: "dedupe" })).toBe(true);
+    expect(DedupePage.isDedupePage({ details: {} })).toBe(false);
+    expect(DedupePage.isDedupePage(null)).toBe(false);
+  });
+
+  it("gives its scope, with no excluded statuses when none are set", () => {
+    const withExcluded = page();
+    const withoutExcluded = DedupePage.from("checks", {
+      title: "Checks",
+      configuration: { scope: { phase: "PRE_AWARD", stage: "REVIEW" } },
+    });
+
+    expect(withExcluded.scope).toEqual({
+      phase: "PRE_AWARD",
+      stage: "REVIEW",
+      excludeStatuses: ["WITHDRAWN"],
+    });
+    expect(withoutExcluded.scope.excludeStatuses).toEqual([]);
+  });
+
+  it("names its group keys by the last segment of each groupBy path", () => {
+    expect(
+      page([
+        { label: "SBI", value: "$case.payload.identifiers.sbi" },
+        { label: "FRN", value: "$case.payload.identifiers.frn" },
+      ]).groupKeyNames,
+    ).toEqual(["sbi", "frn"]);
+  });
+
+  it("groups cases sharing a value, earliest submitted first", () => {
+    const groups = page().toGroups([
+      kase("1", "2026-01-03T00:00:00.000Z", { sbi: "900000001" }),
+      kase("2", "2026-01-01T00:00:00.000Z", { sbi: "900000001" }),
+      kase("3", "2026-01-02T00:00:00.000Z", { sbi: "900000002" }),
+      kase("4", "2026-01-04T00:00:00.000Z", { sbi: "900000002" }),
+    ]);
+
+    expect(groups).toEqual([
+      {
+        key: { sbi: "900000001" },
+        groupKey: "900000001",
+        cases: [
+          expect.objectContaining({ _id: "2" }),
+          expect.objectContaining({ _id: "1" }),
+        ],
+      },
+      {
+        key: { sbi: "900000002" },
+        groupKey: "900000002",
+        cases: [
+          expect.objectContaining({ _id: "3" }),
+          expect.objectContaining({ _id: "4" }),
+        ],
+      },
+    ]);
+  });
+
+  it("leaves out a value held by only one case", () => {
+    const groups = page().toGroups([
+      kase("1", "2026-01-01T00:00:00.000Z", { sbi: "900000001" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { sbi: "900000002" }),
+    ]);
+
+    expect(groups).toEqual([]);
+  });
+
+  it.each([
+    ["missing", {}],
+    ["null", { sbi: null }],
+    ["blank", { sbi: "  " }],
+  ])("leaves out a case whose value is %s", (_, identifiers) => {
+    const groups = page().toGroups([
+      kase("1", "2026-01-01T00:00:00.000Z", identifiers),
+      kase("2", "2026-01-02T00:00:00.000Z", identifiers),
+    ]);
+
+    expect(groups).toEqual([]);
+  });
+
+  it("groups by every groupBy value together, encoding each in the group key", () => {
+    const compound = page([
+      { label: "SBI", value: "$case.payload.identifiers.sbi" },
+      { label: "FRN", value: "$case.payload.identifiers.frn" },
+    ]);
+
+    const groups = compound.toGroups([
+      kase("1", "2026-01-01T00:00:00.000Z", { sbi: "900000001", frn: "A/1" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { sbi: "900000001", frn: "A/1" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { sbi: "900000001", frn: "B" }),
+    ]);
+
+    expect(groups).toEqual([
+      {
+        key: { sbi: "900000001", frn: "A/1" },
+        groupKey: "900000001_A%2F1",
+        cases: [
+          expect.objectContaining({ _id: "1" }),
+          expect.objectContaining({ _id: "2" }),
+        ],
+      },
+    ]);
+  });
+});

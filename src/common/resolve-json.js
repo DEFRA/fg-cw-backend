@@ -383,6 +383,14 @@ const resolveMultipleRefs = ({ path, root, row }) => {
   return resolved.filter((val) => val !== "").join(" ");
 };
 
+const CASE_ROOT = "$case.";
+
+// The last segment of a `$case.` path, e.g. "sbi" for $case.payload.identifiers.sbi.
+export const caseRefName = (path) => path.split(".").at(-1);
+
+export const resolveCaseRef = ({ kase, path }) =>
+  jp({ root: kase, path: `$.${path.slice(CASE_ROOT.length)}` });
+
 const isRef = (path) => isRootRef(path) || isRowRef(path);
 export const isRootRef = (path) =>
   typeof path === "string" && path.startsWith("$.");

@@ -408,6 +408,229 @@ describe("Workflow.fromDefinition", () => {
     });
   });
 
+  describe("dedupe pages", () => {
+    const dedupePage = (configOverrides = {}) => ({
+      title: "Application checks",
+      pageType: "dedupe",
+      configuration: {
+        content: {
+          description: "Groups of applications from the same business.",
+          emptyMessage: "There are no applications to check.",
+          headings: { details: "Business", assignee: "Who" },
+        },
+        scope: {
+          phase: "PRE_AWARD",
+          stage: "REVIEW",
+          excludeStatuses: ["APPROVED"],
+        },
+        groupBy: [{ label: "SBI", value: "$case.payload.identifiers.sbi" }],
+        sort: [{ value: "@.details.sbi", order: "descending" }],
+        data: { details: { sbi: "@.key.sbi" } },
+        columns: {
+          details: [{ component: "url", href: "@.groupHref", text: "@.sbi" }],
+        },
+        ...configOverrides,
+      },
+    });
+
+    const withDedupe = (pageId, page) => {
+      const published = definition();
+      published.pages[pageId] = page;
+      return published;
+    };
+
+    it("accepts a dedupe page beside the case pages", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      const workflow = fromDefinition(published)();
+
+      expect(workflow.dedupePages()).toEqual([
+        expect.objectContaining({
+          pageId: "application-checks",
+          title: "Application checks",
+        }),
+      ]);
+      expect(workflow.pages.cases).toEqual(definition().pages.cases);
+    });
+
+    it("still checks the case details tab actions beside a dedupe page", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      published.pages.cases.details.tabs.calculations.action.rulesData =
+        "MISSING_ACTION";
+
+      expect(fromDefinition(published)).toThrow(
+        'tab "calculations" action "rulesData" names external action "MISSING_ACTION", which is not defined',
+      );
+    });
+
+    it("accepts a dedupe page with no excludeStatuses or sort", () => {
+      const page = dedupePage({ sort: undefined });
+      delete page.configuration.scope.excludeStatuses;
+
+      const workflow = fromDefinition(withDedupe("application-checks", page))();
+
+      expect(
+        workflow.findDedupePage("application-checks").scope.excludeStatuses,
+      ).toEqual([]);
+    });
+
+    it("leaves a workflow without dedupe pages as it was", () => {
+      expect(fromDefinition(definition())().dedupePages()).toEqual([]);
+    });
+
+    it.each([
+      [
+        "content",
+        '"pages.application-checks.configuration.content" is required',
+      ],
+      ["scope", '"pages.application-checks.configuration.scope" is required'],
+      [
+        "groupBy",
+        '"pages.application-checks.configuration.groupBy" is required',
+      ],
+      ["data", '"pages.application-checks.configuration.data" is required'],
+      [
+        "columns",
+        '"pages.application-checks.configuration.columns" is required',
+      ],
+    ])("rejects a dedupe page with no %s", (block, reason) => {
+      const page = dedupePage();
+      delete page.configuration[block];
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        reason,
+      );
+    });
+
+    it("rejects content with no assignee heading", () => {
+      const page = dedupePage();
+      delete page.configuration.content.headings.assignee;
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        '"pages.application-checks.configuration.content.headings.assignee" is required',
+      );
+    });
+
+    it("rejects an unknown pageType", () => {
+      const page = { ...dedupePage(), pageType: "report" };
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        '"pages.application-checks.pageType" must be [dedupe]',
+      );
+    });
+
+    it.each(["phase", "stage"])("rejects a scope.%s given as a list", (key) => {
+      const page = dedupePage();
+      page.configuration.scope[key] = [page.configuration.scope[key]];
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        `"pages.application-checks.configuration.scope.${key}" must be a string`,
+      );
+    });
+
+    it("rejects a groupBy value that is not a $case path", () => {
+      const page = dedupePage({
+        groupBy: [{ label: "SBI", value: "$.payload.identifiers.sbi" }],
+      });
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        "fails to match",
+      );
+    });
+
+    it("rejects a sort order that is not ascending or descending", () => {
+      const page = dedupePage({
+        sort: [{ value: "@.details.sbi", order: "up" }],
+      });
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        '"pages.application-checks.configuration.sort[0].order" must be one of [ascending, descending]',
+      );
+    });
+
+    it("rejects a page id that is not lower-case and hyphenated", () => {
+      expect(
+        fromDefinition(withDedupe("Application_Checks", dedupePage())),
+      ).toThrow('"pages.Application_Checks" is not allowed');
+    });
+
+    it('rejects a dedupe page with the id "cases"', () => {
+      const published = definition();
+      published.pages.cases = dedupePage();
+
+      expect(fromDefinition(published)).toThrow(
+        'Invalid Workflow "frps-private-beta": page "cases" is the case list, so it cannot be a dedupe page',
+      );
+    });
+
+    it("rejects more than one dedupe page", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      published.pages["more-checks"] = dedupePage();
+
+      expect(fromDefinition(published)).toThrow(
+        'it has more than one dedupe page ("application-checks", "more-checks"), it can have one',
+      );
+    });
+
+    it("rejects a scope phase the workflow does not have", () => {
+      const page = dedupePage();
+      page.configuration.scope.phase = "MISSING_PHASE";
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'page "application-checks" scope.phase "MISSING_PHASE" is not one of its phases',
+      );
+    });
+
+    it("rejects a scope stage the phase does not have", () => {
+      const page = dedupePage();
+      page.configuration.scope.stage = "MONITOR";
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'page "application-checks" scope.stage "MONITOR" is not one of its positions',
+      );
+    });
+
+    it("rejects an excluded status the stage does not have", () => {
+      const page = dedupePage();
+      page.configuration.scope.excludeStatuses = ["APPROVED", "REJECTED"];
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'page "application-checks" scope.excludeStatuses "REJECTED" is not one of its positions',
+      );
+    });
+
+    it("rejects a column with no matching data", () => {
+      const page = dedupePage();
+      page.configuration.columns.total = [{ component: "text", text: "@.x" }];
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'page "application-checks" columns.total has no matching data.total',
+      );
+    });
+
+    it("rejects groupBy entries whose key names clash", () => {
+      const page = dedupePage({
+        groupBy: [
+          { label: "SBI", value: "$case.payload.identifiers.sbi" },
+          { label: "Other SBI", value: "$case.payload.answers.sbi" },
+        ],
+      });
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'page "application-checks" groupBy has more than one entry ending in "sbi", so @.key.sbi would clash',
+      );
+    });
+
+    it("finds no dedupe page for the case list or an unknown id", () => {
+      const workflow = fromDefinition(
+        withDedupe("application-checks", dedupePage()),
+      )();
+
+      expect(workflow.findDedupePage("cases")).toBeNull();
+      expect(workflow.findDedupePage("missing")).toBeNull();
+      expect(workflow.findDedupePage("toString")).toBeNull();
+    });
+  });
+
   it("rejects a definition with no phases in its list", () => {
     expect(fromDefinition(definition({ phases: [] }))).toThrow(
       'Invalid Workflow "frps-private-beta": it has no initial position, its first phase needs a stage with a status',

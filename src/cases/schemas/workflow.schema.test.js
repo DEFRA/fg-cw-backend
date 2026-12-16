@@ -23,6 +23,40 @@ describe("workflowSchema", () => {
       expect(error).toBeUndefined();
     });
 
+    it("allows a dedupe page beside the case pages", () => {
+      const data = structuredClone(workflowData1);
+      data.pages["application-checks"] = {
+        title: "Application checks",
+        pageType: "dedupe",
+        configuration: {
+          content: {
+            description: "Applications made against a single business.",
+            emptyMessage: "There are no businesses with more than one.",
+            headings: { details: "Checks", assignee: "Who" },
+          },
+          scope: { phase: "PHASE_1", stage: "STAGE_1" },
+          groupBy: [{ label: "SBI", value: "$case.payload.identifiers.sbi" }],
+          data: { details: { sbi: "@.key.sbi" } },
+          columns: { details: [{ component: "text", text: "@.sbi" }] },
+        },
+      };
+
+      const { error } = WorkflowData.validate(data);
+
+      expect(error).toBeUndefined();
+    });
+
+    it("rejects a page that is not a dedupe page", () => {
+      const data = structuredClone(workflowData1);
+      data.pages["application-checks"] = { title: "Checks", pageType: "x" };
+
+      const { error } = WorkflowData.validate(data);
+
+      expect(error.details[0].message).toEqual(
+        '"pages.application-checks.pageType" must be [dedupe]',
+      );
+    });
+
     it("requires tabs to exist in pages.cases.details", () => {
       const data = structuredClone(workflowData1);
       delete data.pages.cases.details.tabs;

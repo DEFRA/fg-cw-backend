@@ -174,6 +174,10 @@ describe("cases", () => {
       { method: "get", path: "/types/{caseType}/cases" },
       {
         method: "get",
+        path: "/case-types/{caseType}/pages/{pageId}",
+      },
+      {
+        method: "get",
         path: "/cases/{caseId}/tabs/{tabId}",
       },
       { method: "patch", path: "/cases/{caseId}/assigned-user" },

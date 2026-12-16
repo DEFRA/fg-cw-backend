@@ -2,9 +2,14 @@ import Boom from "@hapi/boom";
 import Joi from "joi";
 import { ObjectId } from "mongodb";
 import { validateProps } from "../../common/validation.js";
+import {
+  pagesSchema,
+  RESERVED_PAGE_ID,
+} from "../schemas/dedupe-page.schema.js";
 import { requiredRolesSchema } from "../schemas/requiredRoles.schema.js";
 import { uniqueCodes } from "../schemas/unique-codes.schema.js";
 import { createPagesMock } from "./create-pages-mock.js";
+import { DedupePage } from "./dedupe-page.js";
 import { Position } from "./position.js";
 import { RequiredAppRoles } from "./required-app-roles.js";
 import { WorkflowComms } from "./workflow-comms.js";
@@ -58,6 +63,7 @@ export class Workflow {
     workflow.#assertTransitionTargetsExist();
     workflow.#assertTabActionsExist();
     workflow.#assertSendCommsExist();
+    workflow.#assertDedupePages();
 
     return workflow;
   }
@@ -156,6 +162,102 @@ export class Workflow {
         `tab "${missing.tabId}" action "${missing.key}" names external action "${missing.actionCode}", which is not defined`,
       );
     }
+  }
+
+  #assertDedupePages() {
+    const pages = this.dedupePages();
+
+    if (pages.length > 1) {
+      const pageIds = pages.map(({ pageId }) => `"${pageId}"`).join(", ");
+      throw this.#invalid(
+        `it has more than one dedupe page (${pageIds}), it can have one`,
+      );
+    }
+
+    for (const page of pages) {
+      this.#assertPageIdNotReserved(page);
+      this.#assertDedupeScopeExists(page);
+      this.#assertDedupeColumnsHaveData(page);
+      this.#assertDedupeGroupKeysUnique(page);
+    }
+  }
+
+  #assertPageIdNotReserved({ pageId }) {
+    if (pageId === RESERVED_PAGE_ID) {
+      throw this.#invalid(
+        `page "${pageId}" is the case list, so it cannot be a dedupe page`,
+      );
+    }
+  }
+
+  #assertDedupeScopeExists({ pageId, scope }) {
+    const { phase, stage, excludeStatuses } = scope;
+    const phaseDefinition = this.phases.find((p) => p.code === phase);
+
+    if (!phaseDefinition) {
+      throw this.#invalid(
+        `page "${pageId}" scope.phase "${phase}" is not one of its phases`,
+      );
+    }
+
+    if (!phaseDefinition.stages.some((s) => s.code === stage)) {
+      throw this.#invalid(
+        `page "${pageId}" scope.stage "${stage}" is not one of its positions`,
+      );
+    }
+
+    const notFound = excludeStatuses.find(
+      (statusCode) =>
+        !this.hasPosition(
+          new Position({ phaseCode: phase, stageCode: stage, statusCode }),
+        ),
+    );
+
+    if (notFound) {
+      throw this.#invalid(
+        `page "${pageId}" scope.excludeStatuses "${notFound}" is not one of its positions`,
+      );
+    }
+  }
+
+  #assertDedupeColumnsHaveData({ pageId, configuration }) {
+    const missing = Object.keys(configuration.columns).find(
+      (key) => !Object.hasOwn(configuration.data, key),
+    );
+
+    if (missing) {
+      throw this.#invalid(
+        `page "${pageId}" columns.${missing} has no matching data.${missing}`,
+      );
+    }
+  }
+
+  #assertDedupeGroupKeysUnique(page) {
+    const names = page.groupKeyNames;
+    const repeated = names.find((name, i) => names.indexOf(name) !== i);
+
+    if (repeated) {
+      throw this.#invalid(
+        `page "${page.pageId}" groupBy has more than one entry ending in "${repeated}", so @.key.${repeated} would clash`,
+      );
+    }
+  }
+
+  dedupePages() {
+    return Object.entries(this.pages ?? {})
+      .filter(([, page]) => DedupePage.isDedupePage(page))
+      .map(([pageId, page]) => DedupePage.from(pageId, page));
+  }
+
+  findDedupePage(pageId) {
+    const pages = this.pages ?? {};
+    const page = Object.hasOwn(pages, pageId) ? pages[pageId] : null;
+
+    if (pageId === RESERVED_PAGE_ID || !DedupePage.isDedupePage(page)) {
+      return null;
+    }
+
+    return DedupePage.from(pageId, page);
   }
 
   findTask({ phaseCode, stageCode, taskGroupCode, taskCode }) {
@@ -360,6 +462,7 @@ Workflow.definitionSchema = Joi.object({
     .pattern(/^[a-zA-Z0-9-]+$/)
     .required(),
   requiredRoles: requiredRolesSchema.required(),
+  pages: pagesSchema.optional(),
   phases: uniqueCodes.required(),
   endpoints: uniqueCodes.optional(),
   externalActions: uniqueCodes.allow(null).optional(),
