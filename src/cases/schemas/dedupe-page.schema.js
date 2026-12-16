@@ -21,7 +21,7 @@ const dedupeConfigurationSchema = Joi.object({
   scope: Joi.object({
     phase: Joi.string().required(),
     stage: Joi.string().required(),
-    excludeStatuses: Joi.array().items(Joi.string()).unique().default([]),
+    excludeStatuses: Joi.array().items(Joi.string()).unique(),
   }).required(),
   groupBy: Joi.array()
     .items(
@@ -34,14 +34,12 @@ const dedupeConfigurationSchema = Joi.object({
     )
     .min(1)
     .required(),
-  sort: Joi.array()
-    .items(
-      Joi.object({
-        value: Joi.string().required(),
-        order: Joi.string().valid("ascending", "descending").required(),
-      }),
-    )
-    .default([]),
+  sort: Joi.array().items(
+    Joi.object({
+      value: Joi.string().required(),
+      order: Joi.string().valid("ascending", "descending").required(),
+    }),
+  ),
   data: Joi.object().pattern(Joi.string(), Joi.object()).min(1).required(),
   columns: Joi.object()
     .pattern(Joi.string(), Joi.array().items(Joi.object()).min(1))

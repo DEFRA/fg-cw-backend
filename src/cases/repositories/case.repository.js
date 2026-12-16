@@ -322,7 +322,6 @@ export const findCasesAtStage = async ({
       },
       {
         projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
-        sort: { createdAt: 1, _id: 1 },
       },
     )
     .toArray();

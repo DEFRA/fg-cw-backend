@@ -304,7 +304,7 @@ describe("linkSeries", () => {
 });
 
 describe("findCasesAtStage", () => {
-  it("finds the cases at a stage, leaving out the excluded statuses, earliest first", async () => {
+  it("finds the cases at a stage, leaving out the excluded statuses", async () => {
     const _id = new ObjectId();
     const createdAt = new Date("2026-01-02T03:04:05.000Z");
     const payload = { identifiers: { sbi: "900000001" } };
@@ -331,7 +331,6 @@ describe("findCasesAtStage", () => {
       },
       {
         projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
-        sort: { createdAt: 1, _id: 1 },
       },
     );
     expect(cases).toEqual([

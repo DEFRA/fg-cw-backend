@@ -8,7 +8,13 @@ const isBlank = (value) =>
 
 const submittedAt = (kase) => new Date(kase.createdAt).getTime();
 
-const earliestSubmittedFirst = (a, b) => submittedAt(a) - submittedAt(b);
+const earliestSubmittedFirst = (a, b) =>
+  submittedAt(a) - submittedAt(b) || a._id.localeCompare(b._id);
+
+// encodeURIComponent leaves "_" as is, so it is encoded here to keep the
+// separator unique: otherwise a_b + c and a + b_c would share a group key.
+const encodeGroupValue = (value) =>
+  encodeURIComponent(String(value)).replaceAll("_", "%5F");
 
 export class DedupePage {
   constructor({ pageId, title, configuration }) {
@@ -21,20 +27,31 @@ export class DedupePage {
     return page?.pageType === DEDUPE_PAGE_TYPE;
   }
 
+  // The workflow keeps its definition as written, so optional settings left
+  // out of it are defaulted here rather than by the schema.
   static from(pageId, page) {
+    const { scope, sort = [] } = page.configuration;
+    const { excludeStatuses = [] } = scope;
+
     return new DedupePage({
       pageId,
       title: page.title,
-      configuration: page.configuration,
+      configuration: {
+        ...page.configuration,
+        scope: { ...scope, excludeStatuses },
+        sort,
+      },
     });
   }
 
   get scope() {
-    return {
-      phase: this.configuration.scope.phase,
-      stage: this.configuration.scope.stage,
-      excludeStatuses: this.configuration.scope.excludeStatuses ?? [],
-    };
+    const { phase, stage, excludeStatuses } = this.configuration.scope;
+
+    return { phase, stage, excludeStatuses };
+  }
+
+  get sort() {
+    return this.configuration.sort;
   }
 
   get groupKeyNames() {
@@ -52,7 +69,7 @@ export class DedupePage {
 
     return {
       key: Object.fromEntries(names.map((name, i) => [name, values[i]])),
-      groupKey: values.map((v) => encodeURIComponent(String(v))).join("_"),
+      groupKey: values.map(encodeGroupValue).join("_"),
       cases: [],
     };
   }

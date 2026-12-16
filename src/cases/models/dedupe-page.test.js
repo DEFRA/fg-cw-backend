@@ -46,6 +46,17 @@ describe("DedupePage", () => {
     expect(withoutExcluded.scope.excludeStatuses).toEqual([]);
   });
 
+  it("gives its sort, with no sort when none is set", () => {
+    const sort = [{ value: "$.sbi", order: "ascending" }];
+    const withSort = DedupePage.from("checks", {
+      title: "Checks",
+      configuration: { scope: { phase: "PRE_AWARD", stage: "REVIEW" }, sort },
+    });
+
+    expect(withSort.sort).toEqual(sort);
+    expect(page().sort).toEqual([]);
+  });
+
   it("names its group keys by the last segment of each groupBy path", () => {
     expect(
       page([
@@ -81,6 +92,15 @@ describe("DedupePage", () => {
         ],
       },
     ]);
+  });
+
+  it("orders cases submitted at the same time by id", () => {
+    const [group] = page().toGroups([
+      kase("b", "2026-01-01T00:00:00.000Z", { sbi: "900000001" }),
+      kase("a", "2026-01-01T00:00:00.000Z", { sbi: "900000001" }),
+    ]);
+
+    expect(group.cases.map(({ _id }) => _id)).toEqual(["a", "b"]);
   });
 
   it("leaves out a value held by only one case", () => {
@@ -124,6 +144,39 @@ describe("DedupePage", () => {
         cases: [
           expect.objectContaining({ _id: "1" }),
           expect.objectContaining({ _id: "2" }),
+        ],
+      },
+    ]);
+  });
+
+  it("keeps groups apart when an underscore in a value would make their keys match", () => {
+    const compound = page([
+      { label: "First", value: "$case.payload.identifiers.first" },
+      { label: "Second", value: "$case.payload.identifiers.second" },
+    ]);
+
+    const groups = compound.toGroups([
+      kase("1", "2026-01-01T00:00:00.000Z", { first: "a_b", second: "c" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { first: "a_b", second: "c" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { first: "a", second: "b_c" }),
+      kase("4", "2026-01-04T00:00:00.000Z", { first: "a", second: "b_c" }),
+    ]);
+
+    expect(groups).toEqual([
+      {
+        key: { first: "a_b", second: "c" },
+        groupKey: "a%5Fb_c",
+        cases: [
+          expect.objectContaining({ _id: "1" }),
+          expect.objectContaining({ _id: "2" }),
+        ],
+      },
+      {
+        key: { first: "a", second: "b_c" },
+        groupKey: "a_b%5Fc",
+        cases: [
+          expect.objectContaining({ _id: "3" }),
+          expect.objectContaining({ _id: "4" }),
         ],
       },
     ]);

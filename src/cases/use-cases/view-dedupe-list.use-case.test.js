@@ -453,7 +453,7 @@ describe("viewDedupeListAuditDataBuilder", () => {
 });
 
 describe("createGroupHref", () => {
-  it("addresses the group on the frontend, encoding the case type and page id", () => {
+  it("addresses the group on the frontend, encoding the case type, page id and group key", () => {
     expect(
       createGroupHref({
         caseType: "example grant",
@@ -461,7 +461,19 @@ describe("createGroupHref", () => {
         groupKey: "900000001_A%2F1",
       }),
     ).toBe(
-      "/case-types/example%20grant/application-checks/groups/900000001_A%2F1",
+      "/case-types/example%20grant/application-checks/groups/900000001_A%252F1",
+    );
+  });
+
+  it("leaves a plain group key readable", () => {
+    expect(
+      createGroupHref({
+        caseType: "example-grant",
+        pageId: "application-checks",
+        groupKey: "900000001_1100000001",
+      }),
+    ).toBe(
+      "/case-types/example-grant/application-checks/groups/900000001_1100000001",
     );
   });
 });

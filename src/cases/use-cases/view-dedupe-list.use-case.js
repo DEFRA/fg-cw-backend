@@ -9,9 +9,8 @@ import { buildSecurityContext } from "../../common/audit-security-context.js";
 import { createPageResponse } from "../../common/create-page-response.js";
 import { jp, resolveJSONPath } from "../../common/resolve-json.js";
 import { withAudit } from "../../common/with-audit.js";
-import { IdpRoles } from "../../users/models/idp-roles.js";
 import { findCasesAtStage } from "../repositories/case.repository.js";
-import { getDedupePageRoles } from "./get-dedupe-page-roles.js";
+import { createDedupePageAccess } from "./dedupe-page-access.js";
 import { loadCaseTypeWorkflow } from "./load-case-type-workflow.js";
 
 const findPage = (workflow, pageId) => {
@@ -26,8 +25,9 @@ const findPage = (workflow, pageId) => {
   return page;
 };
 
+// groupKey is encoded again so the route parameter decodes back to it exactly.
 export const createGroupHref = ({ caseType, pageId, groupKey }) =>
-  `/case-types/${encodeURIComponent(caseType)}/${encodeURIComponent(pageId)}/groups/${groupKey}`;
+  `/case-types/${encodeURIComponent(caseType)}/${encodeURIComponent(pageId)}/groups/${encodeURIComponent(groupKey)}`;
 
 const resolveData = async (data, context) =>
   Object.fromEntries(
@@ -94,10 +94,7 @@ const viewDedupeList = async ({ user, caseType, pageId }) => {
   const workflow = await loadCaseTypeWorkflow(caseType);
   const page = findPage(workflow, pageId);
 
-  AccessControl.authorise(user, {
-    idpRoles: [IdpRoles.ReadWrite],
-    appRoles: getDedupePageRoles(workflow, page),
-  });
+  AccessControl.authorise(user, createDedupePageAccess(workflow, page));
 
   const { phase, stage, excludeStatuses } = page.scope;
   const cases = await findCasesAtStage({
@@ -113,7 +110,7 @@ const viewDedupeList = async ({ user, caseType, pageId }) => {
       .map((group) => resolveGroupRow({ page, group, caseType })),
   );
 
-  const { content, sort = [] } = page.configuration;
+  const { content } = page.configuration;
 
   return createPageResponse({
     user,
@@ -127,7 +124,7 @@ const viewDedupeList = async ({ user, caseType, pageId }) => {
       },
       table: {
         head: toTableHead(page.configuration),
-        rows: sortRows(rows, sort).map(({ cells }) => cells),
+        rows: sortRows(rows, page.sort).map(({ cells }) => cells),
       },
     },
   });
