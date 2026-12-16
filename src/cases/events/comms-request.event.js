@@ -1,4 +1,8 @@
-import { validateCommsRequest } from "@defra/grants-comms-publisher";
+import {
+  COMMS_TYPE_EMAIL,
+  DEFAULT_VERSION,
+  validateCommsRequest,
+} from "@defra/grants-comms-publisher";
 import Joi from "joi";
 import { randomUUID } from "node:crypto";
 import { config } from "../../common/config.js";
@@ -8,8 +12,6 @@ import { OUTBOX, defineEventType } from "../../events/event-types.js";
 import { outboxStamps } from "../../events/stamps.js";
 import { Outbox } from "../models/outbox.js";
 import { NotifyId } from "../models/workflow-comms.js";
-
-export const COMMS_REQUEST_VERSION = "0.0.1";
 
 // The publisher's envelope has no `type`, so it is recognised by its shape.
 const isCommsRequest = (event) =>
@@ -68,14 +70,15 @@ export class CommsRequestEvent {
     const request = {
       correlationId: randomUUID(),
       datetime: new Date().toISOString(),
-      version: COMMS_REQUEST_VERSION,
+      // The package's default, the version publishCommsRequest would send.
+      version: DEFAULT_VERSION,
       application: config.get("serviceName"),
       eventData: {
         caseReference: caseRef,
         sbi,
         crn,
         grantType: workflowCode,
-        commsType: "email",
+        commsType: COMMS_TYPE_EMAIL,
         recipient: comms?.recipient,
         // Left out only when not set, so the orchestrator uses its default
         // reply-to. Any value that is set, even an empty one, is validated.

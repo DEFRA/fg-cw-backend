@@ -1,3 +1,8 @@
+import {
+  RECIPIENT_BOTH,
+  RECIPIENT_CRN,
+  RECIPIENT_SBI,
+} from "@defra/grants-comms-publisher";
 import Joi from "joi";
 import {
   compileJSONataExpression,
@@ -51,11 +56,13 @@ const PersonalisationValue = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: true }))
   .messages(messages);
 
-// Who the grants comms publisher sends to: the business, the customer or both.
+// Who the grants comms orchestrator sends to: the business, the customer or
+// both. The values come from the publisher package, so this rule matches the
+// orchestrator's schema.
 export const CommsRecipient = Object.freeze({
-  SBI: "sbi",
-  CRN: "crn",
-  BOTH: "both",
+  SBI: RECIPIENT_SBI,
+  CRN: RECIPIENT_CRN,
+  BOTH: RECIPIENT_BOTH,
 });
 
 // GOV.UK Notify gives its ids as hyphenated UUIDs. Joi's guid() would also
