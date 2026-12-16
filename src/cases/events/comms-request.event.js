@@ -59,7 +59,7 @@ const validate = (request, comms) => {
   return publishers.value;
 };
 
-// A request to the grants comms publisher to send one customer email. It is
+// A request to the grants comms orchestrator to send one customer email. It is
 // built from the workflow's comms definition and the values the caller has
 // resolved from the case. Its correlationId is made once, so an outbox retry
 // sends the same request.
@@ -77,8 +77,11 @@ export class CommsRequestEvent {
         grantType: workflowCode,
         commsType: "email",
         recipient: comms?.recipient,
-        // Left out when not set, so the publisher uses its default reply-to.
-        ...(comms?.emailReplyToId && { replyToId: comms.emailReplyToId }),
+        // Left out only when not set, so the orchestrator uses its default
+        // reply-to. Any value that is set, even an empty one, is validated.
+        ...(comms?.emailReplyToId !== undefined && {
+          replyToId: comms.emailReplyToId,
+        }),
         templateId: comms?.notifyTemplateId,
         templateData,
       },
@@ -97,7 +100,9 @@ export class CommsRequestEvent {
       grantType: eventData.grantType,
       commsType: eventData.commsType,
       recipient: eventData.recipient,
-      ...(eventData.replyToId && { replyToId: eventData.replyToId }),
+      ...(eventData.replyToId !== undefined && {
+        replyToId: eventData.replyToId,
+      }),
       templateId: eventData.templateId,
       templateData: { ...eventData.templateData },
     };

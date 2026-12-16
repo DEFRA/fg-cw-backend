@@ -184,7 +184,7 @@ create_standard_topic_and_queue "gfr__sns___config_update" "cw__sqs__config_vers
 create_standard_topic "cw__sns__audit_topic_arn" & pids+=($!)
 
 # Standard (non-FIFO) topic for customer comms requests to the grants comms
-# publisher. Its envelope has no room for a MessageGroupId.
+# orchestrator. Its envelope has no room for a MessageGroupId.
 create_standard_topic "cw__sns__comms_request" & pids+=($!)
 
 for pid in "${pids[@]}"; do

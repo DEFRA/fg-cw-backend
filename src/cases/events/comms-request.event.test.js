@@ -6,7 +6,6 @@ import { toCaseLink } from "../../events/case-refs.js";
 import { findEventType } from "../../events/event-types.js";
 import { WorkflowComms } from "../models/workflow-comms.js";
 import {
-  COMMS_REQUEST_VERSION,
   CommsRequestEvent,
   commsRequest,
   createCommsRequestOutbox,
@@ -45,7 +44,7 @@ describe("CommsRequestEvent", () => {
     const event = new CommsRequestEvent(inputs());
 
     expect(event.application).toBe("fg-cw-backend");
-    expect(event.version).toBe(COMMS_REQUEST_VERSION);
+    expect(event.version).toBe("0.0.1");
     expect(event.eventData.commsType).toBe("email");
   });
 
@@ -153,6 +152,12 @@ describe("CommsRequestEvent", () => {
       "a reply-to id that is not a UUID",
       { comms: comms({ emailReplyToId: "noreply" }) },
       '"eventData.replyToId" must be a UUID in the form xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+    ],
+    [
+      // WorkflowComms rejects this itself, so a plain object stands in.
+      "an empty reply-to id",
+      { comms: { ...comms(), emailReplyToId: "" } },
+      '"eventData.replyToId" is not allowed to be empty',
     ],
     [
       "a recipient that is not sbi, crn or both",
