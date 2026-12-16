@@ -25,12 +25,6 @@ const page = (
   });
 
 describe("DedupePage", () => {
-  it("knows a dedupe page by its pageType", () => {
-    expect(DedupePage.isDedupePage({ pageType: "dedupe" })).toBe(true);
-    expect(DedupePage.isDedupePage({ details: {} })).toBe(false);
-    expect(DedupePage.isDedupePage(null)).toBe(false);
-  });
-
   it("gives its scope, with no excluded statuses when none are set", () => {
     const withExcluded = page();
     const withoutExcluded = DedupePage.from("checks", {
@@ -179,6 +173,27 @@ describe("DedupePage", () => {
           expect.objectContaining({ _id: "4" }),
         ],
       },
+    ]);
+  });
+
+  it('keeps ["A_1", "B"] and ["A", "1_B"] as two groups', () => {
+    const compound = page([
+      { label: "First", value: "$case.payload.identifiers.first" },
+      { label: "Second", value: "$case.payload.identifiers.second" },
+    ]);
+
+    const groups = compound.toGroups([
+      kase("1", "2026-01-01T00:00:00.000Z", { first: "A_1", second: "B" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { first: "A", second: "1_B" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { first: "A_1", second: "B" }),
+      kase("4", "2026-01-04T00:00:00.000Z", { first: "A", second: "1_B" }),
+    ]);
+
+    expect(
+      groups.map(({ key, cases }) => [key, cases.map((c) => c._id)]),
+    ).toEqual([
+      [{ first: "A_1", second: "B" }, ["1", "3"]],
+      [{ first: "A", second: "1_B" }, ["2", "4"]],
     ]);
   });
 });

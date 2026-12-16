@@ -1,29 +1,18 @@
-import Boom from "@hapi/boom";
-import { AccessControl } from "../../common/access-control.js";
+import { findCasesAtStage } from "../../../cases/repositories/case.repository.js";
+import { loadCaseTypeWorkflow } from "../../../cases/use-cases/load-case-type-workflow.js";
+import { AccessControl } from "../../../common/access-control.js";
 import {
   auditActions,
   auditEntities,
   buildAuditSecurity,
-} from "../../common/audit-constants.js";
-import { buildSecurityContext } from "../../common/audit-security-context.js";
-import { createPageResponse } from "../../common/create-page-response.js";
-import { jp, resolveJSONPath } from "../../common/resolve-json.js";
-import { withAudit } from "../../common/with-audit.js";
-import { findCasesAtStage } from "../repositories/case.repository.js";
-import { createDedupePageAccess } from "./dedupe-page-access.js";
-import { loadCaseTypeWorkflow } from "./load-case-type-workflow.js";
-
-const findPage = (workflow, pageId) => {
-  const page = workflow.findDedupePage(pageId);
-
-  if (!page) {
-    throw Boom.notFound(
-      `Page "${pageId}" not found for case type "${workflow.code}"`,
-    );
-  }
-
-  return page;
-};
+} from "../../../common/audit-constants.js";
+import { buildSecurityContext } from "../../../common/audit-security-context.js";
+import { createPageResponse } from "../../../common/create-page-response.js";
+import { jp, resolveJSONPath } from "../../../common/resolve-json.js";
+import { withAudit } from "../../../common/with-audit.js";
+import { findPage } from "../../../pages/use-cases/find-page.js";
+import { getPageRoles } from "../../../pages/use-cases/get-page-roles.js";
+import { DEDUPE_PAGE_TYPE } from "../models/dedupe-page.js";
 
 // groupKey is encoded again so the route parameter decodes back to it exactly.
 export const createGroupHref = ({ caseType, pageId, groupKey }) =>
@@ -92,9 +81,9 @@ const toTableHead = ({ columns, content }) =>
 
 const viewDedupeList = async ({ user, caseType, pageId }) => {
   const workflow = await loadCaseTypeWorkflow(caseType);
-  const page = findPage(workflow, pageId);
+  const page = findPage(workflow, pageId, DEDUPE_PAGE_TYPE);
 
-  AccessControl.authorise(user, createDedupePageAccess(workflow, page));
+  AccessControl.authorise(user, getPageRoles(workflow, page));
 
   const { phase, stage, excludeStatuses } = page.scope;
   const cases = await findCasesAtStage({

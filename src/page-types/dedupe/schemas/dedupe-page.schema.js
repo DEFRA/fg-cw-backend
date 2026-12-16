@@ -1,12 +1,5 @@
 import Joi from "joi";
-
-export const DEDUPE_PAGE_TYPE = "dedupe";
-
-export const RESERVED_PAGE_ID = "cases";
-
-export const pageIdSchema = Joi.string()
-  .pattern(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-  .invalid(RESERVED_PAGE_ID);
+import { DEDUPE_PAGE_TYPE } from "../models/dedupe-page.js";
 
 const dedupeConfigurationSchema = Joi.object({
   content: Joi.object({
@@ -52,13 +45,3 @@ export const dedupePageSchema = Joi.object({
   pageType: Joi.string().valid(DEDUPE_PAGE_TYPE).required(),
   configuration: dedupeConfigurationSchema.required(),
 }).label("DedupePage");
-
-// `cases` keeps the case list and case details pages; every other key is a
-// page of its own whose key is the page id used in its addresses. Other keys
-// are refused rather than stripped, as the workflow keeps the definition as
-// written.
-export const pagesSchema = Joi.object({
-  cases: Joi.any(),
-})
-  .pattern(pageIdSchema, dedupePageSchema)
-  .pattern(Joi.string(), Joi.any().forbidden());

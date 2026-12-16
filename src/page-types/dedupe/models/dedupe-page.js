@@ -1,5 +1,6 @@
-import { caseRefName, resolveCaseRef } from "../../common/resolve-json.js";
-import { DEDUPE_PAGE_TYPE } from "../schemas/dedupe-page.schema.js";
+import { caseRefName, resolveCaseRef } from "../../../common/resolve-json.js";
+
+export const DEDUPE_PAGE_TYPE = "dedupe";
 
 const MIN_GROUP_SIZE = 2;
 
@@ -21,10 +22,6 @@ export class DedupePage {
     this.pageId = pageId;
     this.title = title;
     this.configuration = configuration;
-  }
-
-  static isDedupePage(page) {
-    return page?.pageType === DEDUPE_PAGE_TYPE;
   }
 
   // The workflow keeps its definition as written, so optional settings left
@@ -75,6 +72,8 @@ export class DedupePage {
   }
 
   // Cases must already be the counting cases: in scope and not excluded.
+  // Groups are held by their values as JSON, so no value can be read as a
+  // separator and merge two groups.
   toGroups(cases) {
     const groups = new Map();
 
@@ -85,10 +84,10 @@ export class DedupePage {
         continue;
       }
 
-      const group = this.#toGroup(values);
-      const existing = groups.get(group.groupKey) ?? group;
-      existing.cases.push(kase);
-      groups.set(group.groupKey, existing);
+      const id = JSON.stringify(values);
+      const group = groups.get(id) ?? this.#toGroup(values);
+      group.cases.push(kase);
+      groups.set(id, group);
     }
 
     return [...groups.values()]

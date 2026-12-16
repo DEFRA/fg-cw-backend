@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeAuditEvent } from "../../common/write-audit-event.js";
 import { User } from "../../users/models/user.js";
 import { findCasesUseCase } from "../use-cases/find-cases.use-case.js";
-import { findDedupePageLinks } from "../use-cases/find-dedupe-page-links.js";
+import { findPageLinks } from "../../pages/use-cases/find-page-links.js";
 import { findCasesByTypeRoute } from "./find-cases-by-type.route.js";
 
 vi.mock("../use-cases/find-cases.use-case.js");
-vi.mock("../use-cases/find-dedupe-page-links.js");
+vi.mock("../../pages/use-cases/find-page-links.js");
 
 vi.mock("../../common/write-audit-event.js", () => ({
   writeAuditEvent: vi.fn(),
@@ -34,7 +34,7 @@ describe("findCasesByTypeRoute", () => {
     const pages = [{ id: "application-checks", title: "Application checks" }];
 
     findCasesUseCase.mockResolvedValue(cases);
-    findDedupePageLinks.mockResolvedValue(pages);
+    findPageLinks.mockResolvedValue(pages);
 
     const { statusCode, result } = await server.inject({
       method: "GET",

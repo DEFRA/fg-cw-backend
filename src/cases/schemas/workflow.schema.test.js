@@ -46,7 +46,7 @@ describe("workflowSchema", () => {
       expect(error).toBeUndefined();
     });
 
-    it("rejects a page that is not a dedupe page", () => {
+    it("rejects a page of an unknown pageType", () => {
       const data = structuredClone(workflowData1);
       data.pages["application-checks"] = { title: "Checks", pageType: "x" };
 

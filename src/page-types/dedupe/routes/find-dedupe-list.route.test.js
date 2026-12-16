@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { User } from "../../users/models/user.js";
+import { User } from "../../../users/models/user.js";
 import { viewDedupeListUseCase } from "../use-cases/view-dedupe-list.use-case.js";
 import { findDedupeListRoute } from "./find-dedupe-list.route.js";
 

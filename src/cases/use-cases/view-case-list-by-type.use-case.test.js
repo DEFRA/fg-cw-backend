@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auditStatus } from "../../common/audit-constants.js";
 import { writeAuditEvent } from "../../common/write-audit-event.js";
 import { findCasesUseCase } from "./find-cases.use-case.js";
-import { findDedupePageLinks } from "./find-dedupe-page-links.js";
+import { findPageLinks } from "../../pages/use-cases/find-page-links.js";
 import {
   viewCaseListByTypeAuditDataBuilder,
   viewCaseListByTypeUseCase,
 } from "./view-case-list-by-type.use-case.js";
 
 vi.mock("./find-cases.use-case.js");
-vi.mock("./find-dedupe-page-links.js");
+vi.mock("../../pages/use-cases/find-page-links.js");
 
 vi.mock("../../common/write-audit-event.js", () => ({
   writeAuditEvent: vi.fn(),
@@ -27,7 +27,7 @@ const user = {
 describe("viewCaseListByTypeUseCase", () => {
   beforeEach(() => {
     writeAuditEvent.mockResolvedValue(undefined);
-    findDedupePageLinks.mockResolvedValue([]);
+    findPageLinks.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -52,11 +52,11 @@ describe("viewCaseListByTypeUseCase", () => {
     const pages = [{ id: "application-checks", title: "Application checks" }];
 
     findCasesUseCase.mockResolvedValue({ pagination: {}, cases: [] });
-    findDedupePageLinks.mockResolvedValue(pages);
+    findPageLinks.mockResolvedValue(pages);
 
     const result = await viewCaseListByTypeUseCase({ user, query });
 
-    expect(findDedupePageLinks).toHaveBeenCalledWith({
+    expect(findPageLinks).toHaveBeenCalledWith({
       user,
       caseType: "woodland",
     });

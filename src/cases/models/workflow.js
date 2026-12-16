@@ -2,14 +2,11 @@ import Boom from "@hapi/boom";
 import Joi from "joi";
 import { ObjectId } from "mongodb";
 import { validateProps } from "../../common/validation.js";
-import {
-  pagesSchema,
-  RESERVED_PAGE_ID,
-} from "../schemas/dedupe-page.schema.js";
+import { pageTypes, RESERVED_PAGE_ID } from "../../pages/models/page-types.js";
+import { pagesSchema } from "../../pages/schemas/page.schema.js";
 import { requiredRolesSchema } from "../schemas/requiredRoles.schema.js";
 import { uniqueCodes } from "../schemas/unique-codes.schema.js";
 import { createPagesMock } from "./create-pages-mock.js";
-import { DedupePage } from "./dedupe-page.js";
 import { Position } from "./position.js";
 import { RequiredAppRoles } from "./required-app-roles.js";
 import { WorkflowComms } from "./workflow-comms.js";
@@ -63,7 +60,7 @@ export class Workflow {
     workflow.#assertTransitionTargetsExist();
     workflow.#assertTabActionsExist();
     workflow.#assertSendCommsExist();
-    workflow.#assertDedupePages();
+    workflow.#assertPages();
 
     return workflow;
   }
@@ -164,100 +161,60 @@ export class Workflow {
     }
   }
 
-  #assertDedupePages() {
-    const pages = this.dedupePages();
+  // Each page type checks its own pages against the workflow; only the rules
+  // that hold for every page type are kept here.
+  #assertPages() {
+    this.#assertCaseListNotAPage();
+    this.#assertOnePagePerType();
 
-    if (pages.length > 1) {
-      const pageIds = pages.map(({ pageId }) => `"${pageId}"`).join(", ");
-      throw this.#invalid(
-        `it has more than one dedupe page (${pageIds}), it can have one`,
-      );
-    }
+    for (const [pageId, page] of this.#pageDefinitions()) {
+      const problem = pageTypes[page.pageType].crossCheck(this, pageId, page);
 
-    for (const page of pages) {
-      this.#assertPageIdNotReserved(page);
-      this.#assertDedupeScopeExists(page);
-      this.#assertDedupeColumnsHaveData(page);
-      this.#assertDedupeGroupKeysUnique(page);
+      if (problem) {
+        throw this.#invalid(problem);
+      }
     }
   }
 
-  #assertPageIdNotReserved({ pageId }) {
-    if (pageId === RESERVED_PAGE_ID) {
+  #assertCaseListNotAPage() {
+    const pageType = this.pages?.[RESERVED_PAGE_ID]?.pageType;
+
+    if (pageType) {
       throw this.#invalid(
-        `page "${pageId}" is the case list, so it cannot be a dedupe page`,
+        `page "${RESERVED_PAGE_ID}" is the case list, so it cannot be a ${pageType} page`,
       );
     }
   }
 
-  #assertDedupeScopeExists({ pageId, scope }) {
-    const { phase, stage, excludeStatuses } = scope;
-    const phaseDefinition = this.phases.find((p) => p.code === phase);
-
-    if (!phaseDefinition) {
-      throw this.#invalid(
-        `page "${pageId}" scope.phase "${phase}" is not one of its phases`,
-      );
-    }
-
-    if (!phaseDefinition.stages.some((s) => s.code === stage)) {
-      throw this.#invalid(
-        `page "${pageId}" scope.stage "${stage}" is not one of its positions`,
-      );
-    }
-
-    const notFound = excludeStatuses.find(
-      (statusCode) =>
-        !this.hasPosition(
-          new Position({ phaseCode: phase, stageCode: stage, statusCode }),
-        ),
+  #assertOnePagePerType() {
+    const pagesByType = Map.groupBy(
+      this.#pageDefinitions(),
+      ([, page]) => page.pageType,
     );
 
-    if (notFound) {
-      throw this.#invalid(
-        `page "${pageId}" scope.excludeStatuses "${notFound}" is not one of its positions`,
-      );
+    for (const [pageType, pages] of pagesByType) {
+      if (pages.length > 1) {
+        const pageIds = pages.map(([pageId]) => `"${pageId}"`).join(", ");
+        throw this.#invalid(
+          `it has more than one ${pageType} page (${pageIds}), it can have one`,
+        );
+      }
     }
   }
 
-  #assertDedupeColumnsHaveData({ pageId, configuration }) {
-    const missing = Object.keys(configuration.columns).find(
-      (key) => !Object.hasOwn(configuration.data, key),
+  // Every key of pages but the case list is a page of a known type: the
+  // definition schema refuses anything else.
+  #pageDefinitions() {
+    return Object.entries(this.pages ?? {}).filter(
+      ([pageId, page]) =>
+        pageId !== RESERVED_PAGE_ID && Object.hasOwn(pageTypes, page?.pageType),
     );
-
-    if (missing) {
-      throw this.#invalid(
-        `page "${pageId}" columns.${missing} has no matching data.${missing}`,
-      );
-    }
   }
 
-  #assertDedupeGroupKeysUnique(page) {
-    const names = page.groupKeyNames;
-    const repeated = names.find((name, i) => names.indexOf(name) !== i);
-
-    if (repeated) {
-      throw this.#invalid(
-        `page "${page.pageId}" groupBy has more than one entry ending in "${repeated}", so @.key.${repeated} would clash`,
-      );
-    }
-  }
-
-  dedupePages() {
-    return Object.entries(this.pages ?? {})
-      .filter(([, page]) => DedupePage.isDedupePage(page))
-      .map(([pageId, page]) => DedupePage.from(pageId, page));
-  }
-
-  findDedupePage(pageId) {
-    const pages = this.pages ?? {};
-    const page = Object.hasOwn(pages, pageId) ? pages[pageId] : null;
-
-    if (pageId === RESERVED_PAGE_ID || !DedupePage.isDedupePage(page)) {
-      return null;
-    }
-
-    return DedupePage.from(pageId, page);
+  typedPages() {
+    return this.#pageDefinitions().map(([pageId, page]) =>
+      pageTypes[page.pageType].from(pageId, page),
+    );
   }
 
   findTask({ phaseCode, stageCode, taskGroupCode, taskCode }) {
