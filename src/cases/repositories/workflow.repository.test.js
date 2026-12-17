@@ -360,25 +360,55 @@ describe("findByCodeAndVersion", () => {
 });
 
 describe("saveFromDefinition", () => {
-  it("creates a workflow from definition with version", async () => {
+  const workflowDefinition = {
+    code: "pigs-might-fly",
+    pages: {},
+    phases: [
+      {
+        code: "PRE_AWARD",
+        name: "Pre award",
+        stages: [
+          {
+            code: "REVIEW",
+            name: "Review",
+            taskGroups: [],
+            statuses: [{ code: "RECEIVED", name: "Received", transitions: [] }],
+          },
+        ],
+      },
+    ],
+    requiredRoles: { allOf: [], anyOf: [] },
+    definitions: {},
+    endpoints: [],
+  };
+
+  it("stores the workflow built from the definition", async () => {
     const insertOne = vi.fn().mockResolvedValue({ acknowledged: true });
-
     db.collection.mockReturnValue({ insertOne });
-
-    const workflowDefinition = {
-      code: "pigs-might-fly",
-      pages: {},
-      phases: [],
-      requiredRoles: { allOf: [], anyOf: [] },
-      definitions: {},
-      endpoints: [],
-    };
 
     const result = await saveFromDefinition(workflowDefinition, "1.0.2");
 
-    expect(insertOne).toHaveBeenCalled();
+    const [stored] = insertOne.mock.calls[0];
+    expect(stored).toMatchObject({ code: "pigs-might-fly", version: "1.0.2" });
+    expect(stored.phases[0].stages[0]).toMatchObject({
+      code: "REVIEW",
+      beforeContent: [],
+      afterContent: [],
+    });
+    expect(result).toBeInstanceOf(Workflow);
     expect(result.code).toBe("pigs-might-fly");
     expect(result.version).toBe("1.0.2");
+  });
+
+  it("refuses an invalid definition without storing it", async () => {
+    const insertOne = vi.fn().mockResolvedValue({ acknowledged: true });
+    db.collection.mockReturnValue({ insertOne });
+
+    await expect(
+      saveFromDefinition({ ...workflowDefinition, phases: [] }, "1.0.2"),
+    ).rejects.toThrow("it has no initial position");
+
+    expect(insertOne).not.toHaveBeenCalled();
   });
 });
 

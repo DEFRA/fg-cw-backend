@@ -119,8 +119,8 @@ const saveOrFallback = async (
       throw err;
     }
   }
-  // Always reload from DB so the document is properly mapped to domain models
-  // (the raw Workflow constructor does not hydrate sub-models like WorkflowPhase).
+  // Always reload from DB: after a conflict, the stored workflow is the one
+  // another process saved.
   return await findByCodeAndVersion(workflowCode, resolvedVersion);
 };
 
