@@ -17,6 +17,8 @@ import {
   toTableHead,
 } from "./resolve-dedupe-table.js";
 
+const HTTP_NOT_FOUND = 404;
+
 const createCaseHref = (kase) => `/cases/${encodeURIComponent(kase._id)}`;
 
 const assertGroupPage = (page, caseType, pageId) => {
@@ -46,7 +48,7 @@ const findStatus = (workflow, kase) => {
   try {
     return workflow.getStatus(kase.position);
   } catch (error) {
-    if (!Boom.isBoom(error, 404)) {
+    if (!Boom.isBoom(error, HTTP_NOT_FOUND)) {
       throw error;
     }
 

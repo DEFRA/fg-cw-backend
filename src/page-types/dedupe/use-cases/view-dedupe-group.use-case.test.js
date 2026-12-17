@@ -256,20 +256,20 @@ describe("viewDedupeGroupUseCase", () => {
       }),
     );
     findCasesAtStage.mockResolvedValue([
-      kase({ id: "1", sbi: "900000001", submittedAt: "2026-06-08" }),
       kase({
-        id: "2",
+        id: "1",
         sbi: "900000001",
-        submittedAt: "2026-06-09",
+        submittedAt: "2026-06-08",
         statusCode: "IN_REVIEW",
       }),
+      kase({ id: "2", sbi: "900000001", submittedAt: "2026-06-09" }),
     ]);
 
     const { data } = await viewDedupeGroupUseCase(command);
 
     expect(data.table.rows.map(([[link]]) => link.text)).toEqual([
-      "CASE-1",
       "CASE-2",
+      "CASE-1",
     ]);
   });
 
