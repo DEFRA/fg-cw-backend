@@ -12,7 +12,6 @@ import {
 } from "vitest";
 import { fetchWorkflowDefinitionUseCase } from "../../../src/actuators/use-cases/fetch-workflow-definition.use-case.js";
 import { ConfigVersion } from "../../../src/cases/models/config-version.js";
-import { Workflow } from "../../../src/cases/models/workflow.js";
 import { upsert } from "../../../src/cases/repositories/config-version.repository.js";
 import { resolveAndFetchWorkflowUseCase } from "../../../src/cases/use-cases/resolve-and-fetch-workflow.use-case.js";
 import { FetchStatus } from "../../../src/common/fetch-status.js";
@@ -66,8 +65,7 @@ describe("resolve-and-fetch-workflow integration", () => {
     });
     await upsert(cv);
 
-    const mockWorkflowDef = Workflow.createMock({ code: "pigs-might-fly" });
-    fetchConfigFile.mockResolvedValue(mockWorkflowDef);
+    fetchConfigFile.mockResolvedValue(workflowDefinition("pigs-might-fly"));
 
     const result = await resolveAndFetchWorkflowUseCase(
       "pigs-might-fly",
@@ -104,8 +102,7 @@ describe("resolve-and-fetch-workflow integration", () => {
     });
     await upsert(cv);
 
-    const mockWorkflowDef = Workflow.createMock({ code: "pigs-might-fly" });
-    fetchConfigFile.mockResolvedValue(mockWorkflowDef);
+    fetchConfigFile.mockResolvedValue(workflowDefinition("pigs-might-fly"));
 
     await resolveAndFetchWorkflowUseCase("pigs-might-fly", "1.0.0");
     fetchConfigFile.mockClear();
@@ -144,8 +141,7 @@ describe("resolve-and-fetch-workflow integration", () => {
       }),
     );
 
-    const mockWorkflowDef = Workflow.createMock({ code: "pigs-might-fly" });
-    fetchConfigFile.mockResolvedValue(mockWorkflowDef);
+    fetchConfigFile.mockResolvedValue(workflowDefinition("pigs-might-fly"));
 
     const result = await resolveAndFetchWorkflowUseCase(
       "pigs-might-fly",
