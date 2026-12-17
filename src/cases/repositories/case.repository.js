@@ -305,6 +305,35 @@ export const countByPosition = async (workflowCodes) => {
   }));
 };
 
+export const findCasesAtStage = async ({
+  workflowCode,
+  phaseCode,
+  stageCode,
+  excludeStatuses = [],
+}) => {
+  const docs = await db
+    .collection(collection)
+    .find(
+      {
+        workflowCode,
+        currentPhase: phaseCode,
+        currentStage: stageCode,
+        currentStatus: { $nin: excludeStatuses },
+      },
+      {
+        projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
+      },
+    )
+    .toArray();
+
+  return docs.map((doc) => ({
+    _id: doc._id.toHexString(),
+    caseRef: doc.caseRef,
+    payload: doc.payload,
+    createdAt: doc.createdAt.toISOString(),
+  }));
+};
+
 export const findCasesByCaseRefsAndWorkflowCode = async (
   caseRefs,
   workflowCode,

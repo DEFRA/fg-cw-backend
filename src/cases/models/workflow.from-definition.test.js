@@ -408,6 +408,109 @@ describe("Workflow.fromDefinition", () => {
     });
   });
 
+  describe("pages", () => {
+    const dedupePage = (configOverrides = {}) => ({
+      title: "Application checks",
+      pageType: "dedupe",
+      configuration: {
+        content: {
+          description: "Groups of applications from the same business.",
+          emptyMessage: "There are no applications to check.",
+          headings: { details: "Business", assignee: "Who" },
+        },
+        scope: {
+          phase: "PRE_AWARD",
+          stage: "REVIEW",
+          excludeStatuses: ["APPROVED"],
+        },
+        groupBy: [{ label: "SBI", value: "$case.payload.identifiers.sbi" }],
+        sort: [{ value: "@.details.sbi", order: "descending" }],
+        data: { details: { sbi: "@.key.sbi" } },
+        columns: {
+          details: [{ component: "url", href: "@.groupHref", text: "@.sbi" }],
+        },
+        ...configOverrides,
+      },
+    });
+
+    const withDedupe = (pageId, page) => {
+      const published = definition();
+      published.pages[pageId] = page;
+      return published;
+    };
+
+    it("accepts a dedupe page beside the case pages", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      const workflow = fromDefinition(published)();
+
+      expect(workflow.typedPages()).toEqual([
+        expect.objectContaining({
+          pageId: "application-checks",
+          title: "Application checks",
+        }),
+      ]);
+      expect(workflow.pages.cases).toEqual(definition().pages.cases);
+    });
+
+    it("still checks the case details tab actions beside a dedupe page", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      published.pages.cases.details.tabs.calculations.action.rulesData =
+        "MISSING_ACTION";
+
+      expect(fromDefinition(published)).toThrow(
+        'tab "calculations" action "rulesData" names external action "MISSING_ACTION", which is not defined',
+      );
+    });
+
+    it("leaves a workflow without pages as it was", () => {
+      expect(fromDefinition(definition())().typedPages()).toEqual([]);
+    });
+
+    it.each([
+      ["report", '"pages.application-checks.pageType" must be [dedupe]'],
+      [undefined, '"pages.application-checks.pageType" is required'],
+    ])("rejects a page whose pageType is %s", (pageType, reason) => {
+      const page = { ...dedupePage(), pageType };
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        reason,
+      );
+    });
+
+    it("rejects a page id that is not lower-case and hyphenated", () => {
+      expect(
+        fromDefinition(withDedupe("Application_Checks", dedupePage())),
+      ).toThrow('"pages.Application_Checks" is not allowed');
+    });
+
+    it('rejects a dedupe page with the id "cases"', () => {
+      const published = definition();
+      published.pages.cases = dedupePage();
+
+      expect(fromDefinition(published)).toThrow(
+        'Invalid Workflow "frps-private-beta": page "cases" is the case list, so it cannot be a dedupe page',
+      );
+    });
+
+    it("rejects more than one dedupe page", () => {
+      const published = withDedupe("application-checks", dedupePage());
+      published.pages["more-checks"] = dedupePage();
+
+      expect(fromDefinition(published)).toThrow(
+        'it has more than one dedupe page ("application-checks", "more-checks"), it can have one',
+      );
+    });
+
+    it("reports a problem found by the page's type, naming the workflow", () => {
+      const page = dedupePage();
+      page.configuration.scope.phase = "MISSING_PHASE";
+
+      expect(fromDefinition(withDedupe("application-checks", page))).toThrow(
+        'Invalid Workflow "frps-private-beta": page "application-checks" scope.phase "MISSING_PHASE" is not one of its phases',
+      );
+    });
+  });
+
   it("rejects a definition with no phases in its list", () => {
     expect(fromDefinition(definition({ phases: [] }))).toThrow(
       'Invalid Workflow "frps-private-beta": it has no initial position, its first phase needs a stage with a status',

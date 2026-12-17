@@ -3,9 +3,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeAuditEvent } from "../../common/write-audit-event.js";
 import { User } from "../../users/models/user.js";
 import { findCasesUseCase } from "../use-cases/find-cases.use-case.js";
+import { findPageLinks } from "../../pages/use-cases/find-page-links.js";
 import { findCasesByTypeRoute } from "./find-cases-by-type.route.js";
 
 vi.mock("../use-cases/find-cases.use-case.js");
+vi.mock("../../pages/use-cases/find-page-links.js");
 
 vi.mock("../../common/write-audit-event.js", () => ({
   writeAuditEvent: vi.fn(),
@@ -28,9 +30,11 @@ describe("findCasesByTypeRoute", () => {
     const user = User.createMock({
       idpRoles: ["FCP.Casework.Admin", "FCP.Casework.ReadWrite"],
     });
-    const cases = [{}];
+    const cases = { pagination: {}, cases: [{}] };
+    const pages = [{ id: "application-checks", title: "Application checks" }];
 
     findCasesUseCase.mockResolvedValue(cases);
+    findPageLinks.mockResolvedValue(pages);
 
     const { statusCode, result } = await server.inject({
       method: "GET",
@@ -56,7 +60,7 @@ describe("findCasesByTypeRoute", () => {
     );
 
     expect(statusCode).toEqual(200);
-    expect(result.data).toEqual(cases);
+    expect(result.data).toEqual({ ...cases, pages });
     expect(result.header).toEqual({
       navItems: [
         { title: "Admin", href: "/admin" },

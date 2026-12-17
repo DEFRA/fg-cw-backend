@@ -2,6 +2,8 @@ import Boom from "@hapi/boom";
 import Joi from "joi";
 import { ObjectId } from "mongodb";
 import { validateProps } from "../../common/validation.js";
+import { pageTypes, RESERVED_PAGE_ID } from "../../pages/models/page-types.js";
+import { pagesSchema } from "../../pages/schemas/page.schema.js";
 import { requiredRolesSchema } from "../schemas/requiredRoles.schema.js";
 import { uniqueCodes } from "../schemas/unique-codes.schema.js";
 import { createPagesMock } from "./create-pages-mock.js";
@@ -58,6 +60,7 @@ export class Workflow {
     workflow.#assertTransitionTargetsExist();
     workflow.#assertTabActionsExist();
     workflow.#assertSendCommsExist();
+    workflow.#assertPages();
 
     return workflow;
   }
@@ -156,6 +159,62 @@ export class Workflow {
         `tab "${missing.tabId}" action "${missing.key}" names external action "${missing.actionCode}", which is not defined`,
       );
     }
+  }
+
+  // Each page type checks its own pages against the workflow; only the rules
+  // that hold for every page type are kept here.
+  #assertPages() {
+    this.#assertCaseListNotAPage();
+    this.#assertOnePagePerType();
+
+    for (const [pageId, page] of this.#pageDefinitions()) {
+      const problem = pageTypes[page.pageType].crossCheck(this, pageId, page);
+
+      if (problem) {
+        throw this.#invalid(problem);
+      }
+    }
+  }
+
+  #assertCaseListNotAPage() {
+    const pageType = this.pages?.[RESERVED_PAGE_ID]?.pageType;
+
+    if (pageType) {
+      throw this.#invalid(
+        `page "${RESERVED_PAGE_ID}" is the case list, so it cannot be a ${pageType} page`,
+      );
+    }
+  }
+
+  #assertOnePagePerType() {
+    const pagesByType = Map.groupBy(
+      this.#pageDefinitions(),
+      ([, page]) => page.pageType,
+    );
+
+    for (const [pageType, pages] of pagesByType) {
+      if (pages.length > 1) {
+        const pageIds = pages.map(([pageId]) => `"${pageId}"`).join(", ");
+        throw this.#invalid(
+          `it has more than one ${pageType} page (${pageIds}), it can have one`,
+        );
+      }
+    }
+  }
+
+  // Every key of pages but the case list is a page of a known type: the
+  // definition schema refuses anything else.
+  #pageDefinitions() {
+    return Object.entries(this.pages ?? {}).filter(
+      ([pageId, page]) =>
+        pageId !== RESERVED_PAGE_ID && Object.hasOwn(pageTypes, page?.pageType),
+    );
+  }
+
+  typedPages() {
+    return this.#pageDefinitions().map(([pageId, page]) =>
+      pageTypes[page.pageType].from(pageId, page),
+    );
   }
 
   findTask({ phaseCode, stageCode, taskGroupCode, taskCode }) {
@@ -360,6 +419,7 @@ Workflow.definitionSchema = Joi.object({
     .pattern(/^[a-zA-Z0-9-]+$/)
     .required(),
   requiredRoles: requiredRolesSchema.required(),
+  pages: pagesSchema.optional(),
   phases: uniqueCodes.required(),
   endpoints: uniqueCodes.optional(),
   externalActions: uniqueCodes.allow(null).optional(),

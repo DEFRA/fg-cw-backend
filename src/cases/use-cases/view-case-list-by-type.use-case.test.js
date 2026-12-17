@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auditStatus } from "../../common/audit-constants.js";
 import { writeAuditEvent } from "../../common/write-audit-event.js";
 import { findCasesUseCase } from "./find-cases.use-case.js";
+import { findPageLinks } from "../../pages/use-cases/find-page-links.js";
 import {
   viewCaseListByTypeAuditDataBuilder,
   viewCaseListByTypeUseCase,
 } from "./view-case-list-by-type.use-case.js";
 
 vi.mock("./find-cases.use-case.js");
+vi.mock("../../pages/use-cases/find-page-links.js");
 
 vi.mock("../../common/write-audit-event.js", () => ({
   writeAuditEvent: vi.fn(),
@@ -25,6 +27,7 @@ const user = {
 describe("viewCaseListByTypeUseCase", () => {
   beforeEach(() => {
     writeAuditEvent.mockResolvedValue(undefined);
+    findPageLinks.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -40,8 +43,24 @@ describe("viewCaseListByTypeUseCase", () => {
     const result = await viewCaseListByTypeUseCase({ user, query });
 
     expect(findCasesUseCase).toHaveBeenCalledWith({ user, query });
-    expect(result.data).toEqual(data);
+    expect(result.data).toEqual({ ...data, pages: [] });
     expect(result.header).toBeDefined();
+  });
+
+  it("includes the dedupe pages the user can view", async () => {
+    const query = { direction: "forward", caseType: "woodland" };
+    const pages = [{ id: "application-checks", title: "Application checks" }];
+
+    findCasesUseCase.mockResolvedValue({ pagination: {}, cases: [] });
+    findPageLinks.mockResolvedValue(pages);
+
+    const result = await viewCaseListByTypeUseCase({ user, query });
+
+    expect(findPageLinks).toHaveBeenCalledWith({
+      user,
+      caseType: "woodland",
+    });
+    expect(result.data.pages).toEqual(pages);
   });
 
   it("writes a VIEW_CASE_LIST_BY_TYPE SUCCESS audit event", async () => {

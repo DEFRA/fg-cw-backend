@@ -13,6 +13,7 @@ import {
   caseExists,
   countByPosition,
   findAll,
+  findCasesAtStage,
   findSeriesMembers,
   findStoredCase,
   findStoredCaseDocument,
@@ -299,6 +300,62 @@ describe("linkSeries", () => {
         { session: "session" },
       ],
     ]);
+  });
+});
+
+describe("findCasesAtStage", () => {
+  it("finds the cases at a stage, leaving out the excluded statuses", async () => {
+    const _id = new ObjectId();
+    const createdAt = new Date("2026-01-02T03:04:05.000Z");
+    const payload = { identifiers: { sbi: "900000001" } };
+    const toArray = vi
+      .fn()
+      .mockResolvedValue([{ _id, caseRef: "CASE-1", payload, createdAt }]);
+    const find = vi.fn().mockReturnValue({ toArray });
+    db.collection.mockReturnValue({ find });
+
+    const cases = await findCasesAtStage({
+      workflowCode: "water-management",
+      phaseCode: "PHASE_PRE_AWARD",
+      stageCode: "STAGE_REVIEW_APPLICATION",
+      excludeStatuses: ["APPLICATION_WITHDRAWN"],
+    });
+
+    expect(db.collection).toHaveBeenCalledWith("cases");
+    expect(find).toHaveBeenCalledWith(
+      {
+        workflowCode: "water-management",
+        currentPhase: "PHASE_PRE_AWARD",
+        currentStage: "STAGE_REVIEW_APPLICATION",
+        currentStatus: { $nin: ["APPLICATION_WITHDRAWN"] },
+      },
+      {
+        projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
+      },
+    );
+    expect(cases).toEqual([
+      {
+        _id: _id.toHexString(),
+        caseRef: "CASE-1",
+        payload,
+        createdAt: "2026-01-02T03:04:05.000Z",
+      },
+    ]);
+  });
+
+  it("excludes no statuses when none are given", async () => {
+    const find = vi
+      .fn()
+      .mockReturnValue({ toArray: vi.fn().mockResolvedValue([]) });
+    db.collection.mockReturnValue({ find });
+
+    await findCasesAtStage({
+      workflowCode: "water-management",
+      phaseCode: "PHASE_PRE_AWARD",
+      stageCode: "STAGE_REVIEW_APPLICATION",
+    });
+
+    expect(find.mock.calls[0][0].currentStatus).toEqual({ $nin: [] });
   });
 });
 

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  caseRefName,
   evaluateTaskCondition,
   jp,
   populateUrlTemplate,
+  resolveCaseRef,
   resolveJSONPath,
 } from "./resolve-json.js";
 
@@ -1070,6 +1072,26 @@ describe("jp function", () => {
   it("should return empty array for literal references", async () => {
     const result = jp({ root: mockRoot, path: "\\$.literal" });
     expect(result).toBe("");
+  });
+});
+
+describe("$case references", () => {
+  const kase = { payload: { identifiers: { sbi: "900000001" } } };
+
+  it("names a $case path by its last segment", () => {
+    expect(caseRefName("$case.payload.identifiers.sbi")).toBe("sbi");
+  });
+
+  it("resolves a $case path against the case", () => {
+    expect(
+      resolveCaseRef({ kase, path: "$case.payload.identifiers.sbi" }),
+    ).toBe("900000001");
+  });
+
+  it("resolves a missing $case path to an empty string", () => {
+    expect(
+      resolveCaseRef({ kase, path: "$case.payload.identifiers.frn" }),
+    ).toBe("");
   });
 });
 

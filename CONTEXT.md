@@ -11,6 +11,9 @@
 **Current Version**
 : The config version a workflow's admin read opens when no version is named: the newest Active one across all majors, even when its workflow file is Failed. A case resolves its workflow differently: to the newest Active version in the requested major whose workflow file is not Failed.
 
+**Dedupe Page**
+: A page of a case type, beside its case list, that groups the cases sharing the same `groupBy` values so a caseworker can check them together. Its configuration (scope, grouping, columns, access) comes from the case type's Current Version only. The cases it groups are every case of the workflow at its scope's phase and stage, whichever config version each case was created under, as a duplicate across versions is still a duplicate. A case is only in scope by its position's codes, so a version that renames that phase or stage leaves earlier cases out. Avoid: duplicates page, application checks (that is one page's title).
+
 ## API clients
 
 **API Client**

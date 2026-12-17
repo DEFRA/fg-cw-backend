@@ -7,11 +7,15 @@ import { buildSecurityContext } from "../../common/audit-security-context.js";
 import { createPageResponse } from "../../common/create-page-response.js";
 import { withAudit } from "../../common/with-audit.js";
 import { findCasesUseCase } from "./find-cases.use-case.js";
+import { findPageLinks } from "../../pages/use-cases/find-page-links.js";
 
 const viewCaseListByType = async ({ user, query }) => {
-  const data = await findCasesUseCase({ user, query });
+  const [data, pages] = await Promise.all([
+    findCasesUseCase({ user, query }),
+    findPageLinks({ user, caseType: query.caseType }),
+  ]);
 
-  return createPageResponse({ user, data });
+  return createPageResponse({ user, data: { ...data, pages } });
 };
 
 export const viewCaseListByTypeAuditDataBuilder = ([{ user, query }]) => ({
