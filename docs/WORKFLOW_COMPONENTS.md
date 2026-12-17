@@ -204,7 +204,7 @@ A `$.` or `@.` reference can sit inside text, including with other characters st
 | Text                       | Row                     | Shows              |
 | -------------------------- | ----------------------- | ------------------ |
 | `"SBI @.sbi"`              | `{ "sbi": 900000001 }`  | `SBI 900000001`    |
-| `"E:@.easting"`            | `{ "easting": 513820 }` | `E:513820`         |
+| `"E:@.easting"`            | `{ "easting": 100200 }` | `E:100200`         |
 | `"@.score%"`               | `{ "score": 95 }`       | `95%`              |
 | `"@.count applications, "` | `{ "count": 5 }`        | `5 applications, ` |
 

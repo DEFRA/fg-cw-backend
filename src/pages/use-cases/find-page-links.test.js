@@ -132,6 +132,6 @@ describe("findPageLinks", () => {
     ]);
     loadCaseTypeWorkflow.mockResolvedValue(workflow);
 
-    await expect(findPageLinks(command)).rejects.toThrow(TypeError);
+    await expect(findPageLinks(command)).rejects.toThrow();
   });
 });

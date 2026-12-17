@@ -226,6 +226,53 @@ describe("viewDedupeGroupUseCase", () => {
     expect(data.table.rows.every((row) => row.length === 1)).toBe(true);
   });
 
+  it("is not found when the page has no group config (stored before the group block)", async () => {
+    const workflow = createWorkflow();
+    delete workflow.pages["application-checks"].configuration.group;
+    loadCaseTypeWorkflow.mockResolvedValue(workflow);
+
+    await expect(viewDedupeGroupUseCase(command)).rejects.toMatchObject({
+      output: { statusCode: 404 },
+      message: expect.stringContaining("has no group page"),
+    });
+  });
+
+  it("rethrows a non-404 error from status lookup", async () => {
+    const workflow = createWorkflow();
+    vi.spyOn(workflow, "getStatus").mockImplementation(() => {
+      throw new Error("unexpected DB failure");
+    });
+    loadCaseTypeWorkflow.mockResolvedValue(workflow);
+
+    await expect(viewDedupeGroupUseCase(command)).rejects.toThrow(
+      "unexpected DB failure",
+    );
+  });
+
+  it("sorts rows after building the case context, so sort sees context fields", async () => {
+    loadCaseTypeWorkflow.mockResolvedValue(
+      createWorkflow({
+        sort: [{ value: "@.statusName", order: "ascending" }],
+      }),
+    );
+    findCasesAtStage.mockResolvedValue([
+      kase({ id: "1", sbi: "900000001", submittedAt: "2026-06-08" }),
+      kase({
+        id: "2",
+        sbi: "900000001",
+        submittedAt: "2026-06-09",
+        statusCode: "IN_REVIEW",
+      }),
+    ]);
+
+    const { data } = await viewDedupeGroupUseCase(command);
+
+    expect(data.table.rows.map(([[link]]) => link.text)).toEqual([
+      "CASE-1",
+      "CASE-2",
+    ]);
+  });
+
   it("shows a case whose status the workflow does not have as unknown", async () => {
     findCasesAtStage.mockResolvedValue([
       kase({ id: "1", sbi: "900000001", submittedAt: "2026-06-08" }),

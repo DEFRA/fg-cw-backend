@@ -6,16 +6,13 @@ import {
 import { buildSecurityContext } from "../../../common/audit-security-context.js";
 import { createPageResponse } from "../../../common/create-page-response.js";
 import { withAudit } from "../../../common/with-audit.js";
+import { createGroupHref } from "./dedupe-page-paths.js";
 import { loadDedupePageCases } from "./load-dedupe-page-cases.js";
 import {
   resolveTableRow,
   sortBy,
   toTableHead,
 } from "./resolve-dedupe-table.js";
-
-// groupKey is encoded again so the route parameter decodes back to it exactly.
-export const createGroupHref = ({ caseType, pageId, groupKey }) =>
-  `/case-types/${encodeURIComponent(caseType)}/${encodeURIComponent(pageId)}/groups/${encodeURIComponent(groupKey)}`;
 
 const resolveGroupRow = ({ page, group, caseType }) => {
   const { data, columns } = page.configuration;

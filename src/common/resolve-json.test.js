@@ -131,13 +131,13 @@ describe("resolveJSONPath", () => {
     });
 
     it.each([
-      ["E:@.easting", "E:513820"],
+      ["E:@.easting", "E:100200"],
       ["@.score%", "95%"],
       ["@.label: @.value", "Reservoir: Clay lined"],
       ["(@.score)", "(95)"],
     ])("resolves a ref with text stuck to it in %s", async (path, expected) => {
       const row = {
-        easting: 513820,
+        easting: 100200,
         score: 95,
         label: "Reservoir",
         value: "Clay lined",
