@@ -1,3 +1,8 @@
+import {
+  RECIPIENT_BOTH,
+  RECIPIENT_CRN,
+  RECIPIENT_SBI,
+} from "@defra/grants-comms-publisher";
 import Joi from "joi";
 import {
   compileJSONataExpression,
@@ -53,7 +58,7 @@ const PersonalisationValue = Joi.string()
 
 // GOV.UK Notify gives its ids as hyphenated UUIDs. Joi's guid() would also
 // accept colons, no separators and braces, so a mistyped id could get through.
-const NotifyId = Joi.string()
+export const NotifyId = Joi.string()
   .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
   .messages({
     "string.pattern.base":
@@ -101,7 +106,12 @@ WorkflowComms.validationSchema = Joi.object({
 WorkflowComms.definitionSchema = Joi.object({
   code: Code.required(),
   notifyTemplateId: NotifyId.required(),
-  recipient: CasePath.required(),
+  // Who the grants comms orchestrator sends to: the business, the customer or
+  // both. The values come from the publisher package, so this rule matches the
+  // orchestrator's schema.
+  recipient: Joi.string()
+    .valid(RECIPIENT_SBI, RECIPIENT_CRN, RECIPIENT_BOTH)
+    .required(),
   crn: CasePath.required(),
   sbi: CasePath.required(),
   personalisation: Joi.object()

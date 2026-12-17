@@ -180,6 +180,12 @@ export const config = convict({
         default: "arn:aws:sns:eu-west-2:000000000000:cw__sns__audit_topic_arn",
         env: "CW__SNS__AUDIT_TOPIC_ARN",
       },
+      commsRequestTopicArn: {
+        doc: "ARN of the SNS topic to publish customer comms requests to the grants comms orchestrator",
+        format: String,
+        default: "arn:aws:sns:eu-west-2:000000000000:caseworking_comms_request",
+        env: "CW__SNS__COMMS_REQUEST_TOPIC_ARN",
+      },
     },
     sqs: {
       createNewCaseUrl: {

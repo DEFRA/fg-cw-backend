@@ -4,7 +4,7 @@ import { WorkflowComms } from "./workflow-comms.js";
 const definition = (overrides = {}) => ({
   code: "DRAFT_AGREEMENT_READY",
   notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
-  recipient: "$.payload.answers.applicant.business.email",
+  recipient: "both",
   crn: "$.payload.identifiers.crn",
   sbi: "$.payload.identifiers.sbi",
   personalisation: {
@@ -59,8 +59,8 @@ describe("WorkflowComms", () => {
       expect(() =>
         WorkflowComms.fromDefinition(
           definition({
-            recipient: "jsonata:$.payload.answers.applicant.business.email",
             crn: "jsonata:$string($.payload.identifiers.crn)",
+            sbi: "jsonata:$.payload.identifiers.sbi",
           }),
         ),
       ).not.toThrow();
@@ -106,9 +106,19 @@ describe("WorkflowComms", () => {
       ["no crn", { crn: undefined }, '"crn" is required'],
       ["no sbi", { sbi: undefined }, '"sbi" is required'],
       [
-        "a recipient that is not a path into the case",
-        { recipient: "payload.answers.applicant.business.email" },
-        '"recipient" must be a path into the case ("$." or "jsonata:")',
+        "a recipient that is not sbi, crn or both",
+        { recipient: "$.payload.answers.applicant.business.email" },
+        '"recipient" must be one of [sbi, crn, both]',
+      ],
+      [
+        "a recipient in upper case",
+        { recipient: "BOTH" },
+        '"recipient" must be one of [sbi, crn, both]',
+      ],
+      [
+        "an sbi that is not a path into the case",
+        { sbi: "payload.identifiers.sbi" },
+        '"sbi" must be a path into the case ("$." or "jsonata:")',
       ],
       [
         "a crn that is not a path into the case",
@@ -116,14 +126,14 @@ describe("WorkflowComms", () => {
         '"crn" must be a path into the case ("$." or "jsonata:")',
       ],
       [
-        "a recipient that is an empty path",
-        { recipient: "$." },
-        '"recipient" must be a path into the case ("$." or "jsonata:")',
+        "an sbi that is an empty path",
+        { sbi: "$." },
+        '"sbi" must be a path into the case ("$." or "jsonata:")',
       ],
       [
-        "a recipient that is not a valid JSONata expression",
-        { recipient: "jsonata:(" },
-        '"recipient" must be a valid JSONata expression: Expected ")" before end of expression',
+        "a crn that is not a valid JSONata expression",
+        { crn: "jsonata:(" },
+        '"crn" must be a valid JSONata expression: Expected ")" before end of expression',
       ],
       [
         "an empty JSONata expression",
@@ -131,14 +141,14 @@ describe("WorkflowComms", () => {
         '"sbi" must be a valid JSONata expression',
       ],
       [
-        "a recipient that refers to a row",
-        { recipient: "@.email" },
-        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+        "a crn that refers to a row",
+        { crn: "@.crn" },
+        '"crn" cannot refer to a row ("@."): comms are resolved against the case',
       ],
       [
         "a JSONata expression that refers to a row",
-        { recipient: "jsonata:@.email" },
-        '"recipient" cannot refer to a row ("@."): comms are resolved against the case',
+        { sbi: "jsonata:@.sbi" },
+        '"sbi" cannot refer to a row ("@."): comms are resolved against the case',
       ],
       [
         "personalisation that refers to a row",
@@ -206,10 +216,8 @@ describe("WorkflowComms", () => {
         "a template id separated by colons",
         { notifyTemplateId: "5f2b8c4e:9d1a:4c3b:8e7f:1a2b3c4d5e6f" },
       ],
-      [
-        "a JSONata expression that does not compile",
-        { recipient: "jsonata:(" },
-      ],
+      ["a JSONata expression that does not compile", { crn: "jsonata:(" }],
+      ["a recipient that is a path", { recipient: "$.payload.email" }],
       ["an empty path", { crn: "$." }],
       ["a lower case code", { code: "draft-agreement-ready" }],
     ])(
