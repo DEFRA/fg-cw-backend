@@ -139,24 +139,33 @@ export class InboxSubscriber {
       return false;
     }
 
-    logger.info(`Marked inbox event ${what} "${inboxEvent.messageId}"`);
     return true;
   }
 
   async markEventFailed(inboxEvent, error) {
     inboxEvent.markAsFailed(error);
-    const written = await this.writeClaimed(inboxEvent, "failed");
 
-    if (written && inboxEvent.isDeadLetter()) {
+    if (!(await this.writeClaimed(inboxEvent, "failed"))) {
+      return;
+    }
+
+    if (inboxEvent.isDeadLetter()) {
       logger.warn(
         `Event "${inboxEvent._id}" in inbox became a dead letter: non-retryable failure`,
+      );
+    } else {
+      logger.info(
+        `Marked inbox event "${inboxEvent.messageId}" as failed, to be retried`,
       );
     }
   }
 
   async markEventComplete(inboxEvent) {
     inboxEvent.markAsComplete();
-    await this.writeClaimed(inboxEvent, "complete");
+
+    if (await this.writeClaimed(inboxEvent, "complete")) {
+      logger.info(`Marked inbox event complete "${inboxEvent.messageId}"`);
+    }
   }
 
   async handleEvent(msg) {
