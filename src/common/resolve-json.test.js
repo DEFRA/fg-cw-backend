@@ -129,6 +129,62 @@ describe("resolveJSONPath", () => {
       });
       expect(result).toBe("REF-001 Test Business");
     });
+
+    it.each([
+      ["E:@.easting", "E:100200"],
+      ["@.score%", "95%"],
+      ["@.label: @.value", "Reservoir: Clay lined"],
+      ["(@.score)", "(95)"],
+    ])("resolves a ref with text stuck to it in %s", async (path, expected) => {
+      const row = {
+        easting: 100200,
+        score: 95,
+        label: "Reservoir",
+        value: "Clay lined",
+      };
+
+      expect(await resolveJSONPath({ root: mockRoot, path, row })).toBe(
+        expected,
+      );
+    });
+
+    it("keeps a trailing space after the refs", async () => {
+      const result = await resolveJSONPath({
+        root: mockRoot,
+        path: "@.count applications, ",
+        row: { count: 5 },
+      });
+
+      expect(result).toBe("5 applications, ");
+    });
+
+    it("keeps a single ref's value as it is", async () => {
+      const result = await resolveJSONPath({
+        root: mockRoot,
+        path: "@.amount",
+        row: { amount: 68900 },
+      });
+
+      expect(result).toBe(68900);
+    });
+
+    it("leaves an escaped ref with text stuck to it as written", async () => {
+      const result = await resolveJSONPath({
+        root: mockRoot,
+        path: "Cost \\$.caseRef",
+      });
+
+      expect(result).toBe("Cost \\$.caseRef");
+    });
+
+    it("still resolves a JSONPath filter as one ref", async () => {
+      const result = await resolveJSONPath({
+        root: { items: [{ code: "A", name: "First" }] },
+        path: "$.items[?(@.code=='A')].name",
+      });
+
+      expect(result).toBe("First");
+    });
   });
 
   describe("array path resolution", () => {

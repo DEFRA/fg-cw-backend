@@ -429,6 +429,13 @@ describe("Workflow.fromDefinition", () => {
         columns: {
           details: [{ component: "url", href: "@.groupHref", text: "@.sbi" }],
         },
+        group: {
+          header: [{ component: "heading", text: "Check SBI $.group.key.sbi" }],
+          assignedToLabel: "Assigned to",
+          data: { caseRef: { text: "@.caseRef" } },
+          headings: { caseRef: "Case ID" },
+          columns: { caseRef: [{ component: "text", text: "@.text" }] },
+        },
         ...configOverrides,
       },
     });

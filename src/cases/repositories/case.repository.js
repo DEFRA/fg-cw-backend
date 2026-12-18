@@ -321,7 +321,15 @@ export const findCasesAtStage = async ({
         currentStatus: { $nin: excludeStatuses },
       },
       {
-        projection: { _id: 1, caseRef: 1, payload: 1, createdAt: 1 },
+        projection: {
+          _id: 1,
+          caseRef: 1,
+          payload: 1,
+          createdAt: 1,
+          currentPhase: 1,
+          currentStage: 1,
+          currentStatus: 1,
+        },
       },
     )
     .toArray();
@@ -331,6 +339,11 @@ export const findCasesAtStage = async ({
     caseRef: doc.caseRef,
     payload: doc.payload,
     createdAt: doc.createdAt.toISOString(),
+    position: new Position({
+      phaseCode: doc.currentPhase,
+      stageCode: doc.currentStage,
+      statusCode: doc.currentStatus,
+    }),
   }));
 };
 

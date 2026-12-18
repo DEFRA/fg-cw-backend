@@ -27,12 +27,11 @@ const resolveJSONString = async ({ path, root, row }) => {
   if (isJSONataExpression(path)) {
     return await evaluateJSONata({ path, root, row });
   }
-  // Check for multiple space-separated JSONPath references (before single ref check)
-  if (hasMultipleRefs(path)) {
-    return resolveMultipleRefs({ path, root, row });
-  }
-  if (isRef(path)) {
+  if (isSingleRef(path)) {
     return jp({ root, path, row });
+  }
+  if (path.split(" ").some(containsRef)) {
+    return resolveMultipleRefs({ path, root, row });
   }
   return path;
 };
@@ -364,24 +363,50 @@ const resolveConditionalComponent = async ({ path, root, row }) => {
   return resolveJSONPath({ root, path: selectedComponent, row });
 };
 
-const hasMultipleRefs = (path) => {
-  // Check if string contains multiple space-separated JSONPath references
-  const parts = path.split(" ");
-  return parts.length > 1 && parts.some((part) => isRef(part));
+// A simple ref with other text stuck to it, e.g. "E:@.easting" or "@.value%".
+// The suffix cannot start a JSONPath filter or index, so "$.a[?(@.b)]" stays
+// one ref.
+const AFFIXED_REF =
+  /^([^@$\\]*)([@$]\.[A-Za-z_]\w*(?:\.[A-Za-z_]\w*|\[\d+\])*)([^\w.[\]@$\\]*)$/;
+
+const matchAffixedRef = (word) => {
+  const match = word.match(AFFIXED_REF);
+
+  if (!match) {
+    return null;
+  }
+
+  const [, prefix, ref, suffix] = match;
+  return prefix || suffix ? { prefix, ref, suffix } : null;
 };
 
-const resolveMultipleRefs = ({ path, root, row }) => {
-  // Split by spaces, resolve each part, and join back with spaces
-  const parts = path.split(" ");
-  const resolved = parts.map((part) => {
-    if (isRef(part)) {
-      return jp({ root, path: part, row });
-    }
-    return part;
-  });
-  // Filter out empty strings and join with spaces
-  return resolved.filter((val) => val !== "").join(" ");
+const containsRef = (word) => isRef(word) || matchAffixedRef(word) !== null;
+
+const isSingleRef = (path) =>
+  isRef(path) && !path.includes(" ") && !matchAffixedRef(path);
+
+const resolveWord = ({ word, root, row }) => {
+  const affixed = matchAffixedRef(word);
+
+  if (affixed) {
+    const value = jp({ root, path: affixed.ref, row });
+    return `${affixed.prefix}${value}${affixed.suffix}`;
+  }
+
+  return isRef(word) ? jp({ root, path: word, row }) : word;
 };
+
+// Refs that resolve to nothing are dropped; literal words, including the empty
+// word left by a trailing space, are kept.
+const isEmptyRef = (word, value) => isSingleRef(word) && value === "";
+
+const resolveMultipleRefs = ({ path, root, row }) =>
+  path
+    .split(" ")
+    .map((word) => [word, resolveWord({ word, root, row })])
+    .filter(([word, value]) => !isEmptyRef(word, value))
+    .map(([, value]) => value)
+    .join(" ");
 
 const CASE_ROOT = "$case.";
 

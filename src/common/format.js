@@ -18,6 +18,20 @@ export const formatFunctions = {
       ? "Yes"
       : "No",
 
+  money: (value, currency = "GBP") => {
+    const amount = value === "" || value === null ? Number.NaN : Number(value);
+
+    if (!Number.isFinite(amount)) {
+      throw new TypeError(`money needs a number, got "${value}"`);
+    }
+
+    return new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  },
+
   penniesToPounds: (value) => {
     const pounds = Number(value) / 100;
     return `£${pounds.toFixed(2)}`;

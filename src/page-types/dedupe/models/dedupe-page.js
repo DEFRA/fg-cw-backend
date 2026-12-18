@@ -17,6 +17,8 @@ const earliestSubmittedFirst = (a, b) =>
 const encodeGroupValue = (value) =>
   encodeURIComponent(String(value)).replaceAll("_", "%5F");
 
+const withGroupDefaults = ({ sort = [], ...group }) => ({ ...group, sort });
+
 export class DedupePage {
   constructor({ pageId, title, configuration }) {
     this.pageId = pageId;
@@ -27,7 +29,7 @@ export class DedupePage {
   // The workflow keeps its definition as written, so optional settings left
   // out of it are defaulted here rather than by the schema.
   static from(pageId, page) {
-    const { scope, sort = [] } = page.configuration;
+    const { scope, sort = [], group } = page.configuration;
     const { excludeStatuses = [] } = scope;
 
     return new DedupePage({
@@ -37,6 +39,7 @@ export class DedupePage {
         ...page.configuration,
         scope: { ...scope, excludeStatuses },
         sort,
+        ...(group && { group: withGroupDefaults(group) }),
       },
     });
   }
@@ -49,6 +52,10 @@ export class DedupePage {
 
   get sort() {
     return this.configuration.sort;
+  }
+
+  get group() {
+    return this.configuration.group;
   }
 
   get groupKeyNames() {
@@ -69,6 +76,14 @@ export class DedupePage {
       groupKey: values.map(encodeGroupValue).join("_"),
       cases: [],
     };
+  }
+
+  // groupKey is as it arrives in a route parameter: the group link encodes it
+  // once more, so it decodes back to the key exactly.
+  findGroup(cases, groupKey) {
+    return (
+      this.toGroups(cases).find((group) => group.groupKey === groupKey) ?? null
+    );
   }
 
   // Cases must already be the counting cases: in scope and not excluded.

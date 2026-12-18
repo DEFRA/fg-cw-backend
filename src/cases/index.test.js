@@ -180,6 +180,10 @@ describe("cases", () => {
         method: "get",
         path: "/cases/{caseId}/tabs/{tabId}",
       },
+      {
+        method: "get",
+        path: "/case-types/{caseType}/pages/{pageId}/groups/{groupKey}",
+      },
       { method: "patch", path: "/cases/{caseId}/assigned-user" },
       {
         method: "patch",

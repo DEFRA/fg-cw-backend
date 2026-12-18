@@ -7,7 +7,6 @@ import { auditStatus } from "../../../common/audit-constants.js";
 import { writeAuditEvent } from "../../../common/write-audit-event.js";
 import { User } from "../../../users/models/user.js";
 import {
-  createGroupHref,
   viewDedupeListAuditDataBuilder,
   viewDedupeListUseCase,
 } from "./view-dedupe-list.use-case.js";
@@ -62,6 +61,13 @@ const applicationChecks = {
           text: "@.applicationsCount applications, @.totalGrantValue",
         },
       ],
+    },
+    group: {
+      header: [{ component: "heading", text: "Check SBI $.group.key.sbi" }],
+      assignedToLabel: "Assigned to",
+      data: { caseRef: { text: "@.caseRef" } },
+      headings: { caseRef: "Case ID" },
+      columns: { caseRef: [{ component: "text", text: "@.text" }] },
     },
   },
 };
@@ -215,6 +221,51 @@ describe("viewDedupeListUseCase", () => {
         ],
       },
     });
+  });
+
+  it("formats the total grant value as money inside the hint's text", async () => {
+    loadCaseTypeWorkflow.mockResolvedValue(
+      createWorkflow({
+        data: {
+          details: {
+            sbi: "@.key.sbi",
+            applicationsCount: "jsonata:$count(@.cases)",
+            totalGrantValue:
+              "jsonata:$sum(@.cases.payload.answers.grantAmount)",
+          },
+        },
+        columns: {
+          details: [
+            {
+              component: "paragraph",
+              classes: "govuk-hint govuk-!-margin-bottom-0",
+              items: [
+                { text: "@.applicationsCount applications, " },
+                { text: "@.totalGrantValue", format: "money" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    findCasesAtStage.mockResolvedValue([
+      kase("1", "900000001", 400000, "2026-01-01T00:00:00.000Z"),
+      kase("2", "900000001", 11500, "2026-01-02T00:00:00.000Z"),
+    ]);
+
+    const { data } = await viewDedupeListUseCase(command);
+
+    expect(data.table.rows).toEqual([
+      [
+        [
+          {
+            component: "paragraph",
+            classes: "govuk-hint govuk-!-margin-bottom-0",
+            items: [{ text: "2 applications, " }, { text: "£411,500" }],
+          },
+        ],
+      ],
+    ]);
   });
 
   it("sorts ascending when configured", async () => {
@@ -449,31 +500,5 @@ describe("viewDedupeListAuditDataBuilder", () => {
     });
 
     expect(valid).toBe(true);
-  });
-});
-
-describe("createGroupHref", () => {
-  it("addresses the group on the frontend, encoding the case type, page id and group key", () => {
-    expect(
-      createGroupHref({
-        caseType: "example grant",
-        pageId: "application-checks",
-        groupKey: "900000001_A%2F1",
-      }),
-    ).toBe(
-      "/case-types/example%20grant/application-checks/groups/900000001_A%252F1",
-    );
-  });
-
-  it("leaves a plain group key readable", () => {
-    expect(
-      createGroupHref({
-        caseType: "example-grant",
-        pageId: "application-checks",
-        groupKey: "900000001_1100000001",
-      }),
-    ).toBe(
-      "/case-types/example-grant/application-checks/groups/900000001_1100000001",
-    );
   });
 });

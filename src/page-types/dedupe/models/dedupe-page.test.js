@@ -119,6 +119,73 @@ describe("DedupePage", () => {
     expect(groups).toEqual([]);
   });
 
+  it("finds a group by its key, as decoded from the address", () => {
+    const compound = page([
+      { label: "SBI", value: "$case.payload.identifiers.sbi" },
+      { label: "FRN", value: "$case.payload.identifiers.frn" },
+    ]);
+    const cases = [
+      kase("1", "2026-01-01T00:00:00.000Z", { sbi: "900000001", frn: "A/1" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { sbi: "900000001", frn: "A/1" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { sbi: "900000001", frn: "B" }),
+    ];
+
+    expect(compound.findGroup(cases, "900000001_A%2F1").cases).toEqual([
+      expect.objectContaining({ _id: "1" }),
+      expect.objectContaining({ _id: "2" }),
+    ]);
+    expect(compound.findGroup(cases, "900000001_A/1")).toBeNull();
+  });
+
+  it("finds only the group whose values hold the underscore", () => {
+    const compound = page([
+      { label: "First", value: "$case.payload.identifiers.first" },
+      { label: "Second", value: "$case.payload.identifiers.second" },
+    ]);
+    const cases = [
+      kase("1", "2026-01-01T00:00:00.000Z", { first: "A_1", second: "B" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { first: "A_1", second: "B" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { first: "A", second: "1_B" }),
+      kase("4", "2026-01-04T00:00:00.000Z", { first: "A", second: "1_B" }),
+    ];
+
+    expect(
+      compound.findGroup(cases, "A_1%5FB").cases.map(({ _id }) => _id),
+    ).toEqual(["3", "4"]);
+    expect(compound.findGroup(cases, "A_1_B")).toBeNull();
+  });
+
+  it("finds no group for a key held by fewer than two cases", () => {
+    const cases = [
+      kase("1", "2026-01-01T00:00:00.000Z", { sbi: "900000001" }),
+      kase("2", "2026-01-02T00:00:00.000Z", { sbi: "900000001" }),
+      kase("3", "2026-01-03T00:00:00.000Z", { sbi: "900000002" }),
+    ];
+
+    expect(page().findGroup(cases, "900000002")).toBeNull();
+    expect(page().findGroup(cases, "900000009")).toBeNull();
+  });
+
+  it("gives its group config, with no sort when none is set", () => {
+    const sort = [{ value: "@.caseRef", order: "ascending" }];
+    const groupPage = (group) =>
+      DedupePage.from("checks", {
+        title: "Checks",
+        configuration: {
+          scope: { phase: "PRE_AWARD", stage: "REVIEW" },
+          group,
+        },
+      });
+
+    expect(groupPage({ assignedToLabel: "Assigned to" }).group).toEqual({
+      assignedToLabel: "Assigned to",
+      sort: [],
+    });
+    expect(groupPage({ assignedToLabel: "Assigned to", sort }).group.sort).toBe(
+      sort,
+    );
+  });
+
   it("groups by every groupBy value together, encoding each in the group key", () => {
     const compound = page([
       { label: "SBI", value: "$case.payload.identifiers.sbi" },
