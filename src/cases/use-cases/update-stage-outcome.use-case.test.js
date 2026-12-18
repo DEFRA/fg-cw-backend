@@ -379,9 +379,11 @@ describe("updateStageOutcomeUseCase", () => {
     it("writes nothing when a comms request cannot be built", async () => {
       const { kase } = setUp({ identifiers: { sbi: "900000001" } });
 
-      await expect(run(kase)).rejects.toThrow(
-        'Invalid comms request "AGREEMENT_OFFERED"',
-      );
+      await expect(run(kase)).rejects.toMatchObject({
+        message:
+          'Cannot send "Agreement offer email": "eventData.crn" is not allowed to be empty',
+        output: { statusCode: 422 },
+      });
 
       expect(update).not.toHaveBeenCalled();
       expect(caseInserts()).toEqual([]);

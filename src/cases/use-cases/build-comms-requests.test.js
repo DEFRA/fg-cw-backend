@@ -114,20 +114,35 @@ describe("buildCommsRequests", () => {
   });
 
   it.each([
-    ["CRN", { sbi: "900000001" }, "eventData.crn"],
-    ["SBI", { crn: "1100000001" }, "eventData.sbi"],
+    ["CRN", { sbi: "900000001" }, '"eventData.crn" is not allowed to be empty'],
+    [
+      "SBI",
+      { crn: "1100000001" },
+      '"eventData.sbi" is not allowed to be empty',
+    ],
   ])(
-    "rejects a case with no %s, naming the comms",
-    async (_, caseIdentifiers, field) => {
+    "rejects a case with no %s as a 422 naming the comms",
+    async (_, caseIdentifiers, reason) => {
       await expect(
         buildCommsRequests({
           workflow: workflowWith(comms("AGREEMENT_OFFERED")),
           kase: caseWith(caseIdentifiers),
           sendComms: ["AGREEMENT_OFFERED"],
         }),
-      ).rejects.toThrow(
-        new RegExp(`Invalid comms request "AGREEMENT_OFFERED": "${field}"`),
-      );
+      ).rejects.toMatchObject({
+        message: `Cannot send "AGREEMENT_OFFERED email": ${reason}`,
+        output: { statusCode: 422 },
+      });
     },
   );
+
+  it("names the comms by its code when a stored workflow gives it no name", async () => {
+    await expect(
+      buildCommsRequests({
+        workflow: workflowWith(comms("AGREEMENT_OFFERED", { name: undefined })),
+        kase: caseWith({ sbi: "900000001" }),
+        sendComms: ["AGREEMENT_OFFERED"],
+      }),
+    ).rejects.toThrow('Cannot send "AGREEMENT_OFFERED": "eventData.crn"');
+  });
 });

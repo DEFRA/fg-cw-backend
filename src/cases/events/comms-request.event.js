@@ -41,6 +41,16 @@ const ownSchema = Joi.object({
   }).unknown(),
 }).unknown();
 
+// Thrown when a request breaks the publisher's rules or ours. It keeps the
+// reasons apart from the message, so a caller can word its own.
+export class InvalidCommsRequestError extends Error {
+  constructor(commsCode, reasons) {
+    super(`Invalid comms request "${commsCode}": ${reasons.join(", ")}`);
+    this.name = "InvalidCommsRequestError";
+    this.reasons = reasons;
+  }
+}
+
 const validate = (request, comms) => {
   const ours = ownSchema.validate(request, { abortEarly: false });
   const publishers = validateCommsRequest(request);
@@ -53,9 +63,7 @@ const validate = (request, comms) => {
   ];
 
   if (errors.length > 0) {
-    throw new Error(
-      `Invalid comms request "${comms?.code}": ${errors.join(", ")}`,
-    );
+    throw new InvalidCommsRequestError(comms?.code, errors);
   }
 
   return publishers.value;
