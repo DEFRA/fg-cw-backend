@@ -131,6 +131,7 @@ const toWorkflowEndpoint = (endpoint) => new WorkflowEndpoint(endpoint);
 const toWorkflowComms = (comms) =>
   new WorkflowComms({
     code: comms.code,
+    name: comms.name,
     notifyTemplateId: comms.notifyTemplateId,
     recipient: comms.recipient,
     crn: comms.crn,

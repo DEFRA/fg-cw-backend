@@ -55,6 +55,7 @@ describe("Workflow", () => {
                     new WorkflowTransition({
                       targetPosition: Position.from("PHASE_1:STAGE_1:APPROVED"),
                       checkTasks: true,
+                      sendComms: ["DRAFT_AGREEMENT_READY"],
                       action: new WorkflowAction({
                         code: "approve",
                         name: "Approve",
@@ -525,6 +526,48 @@ describe("Workflow", () => {
           taskCode: "TASK_1",
         });
       }).toThrowError('Stage with code "non-existent-stage" not found');
+    });
+  });
+
+  describe("getTransition", () => {
+    it("returns the transition for the action, with the comms it sends", () => {
+      const workflow = createMockWorkflow();
+
+      const transition = workflow.getTransition(
+        Position.from("PHASE_1:STAGE_1:IN_PROGRESS"),
+        "approve",
+      );
+
+      expect(transition.targetPosition).toEqual(
+        Position.from("PHASE_1:STAGE_1:APPROVED"),
+      );
+      expect(transition.sendComms).toEqual(["DRAFT_AGREEMENT_READY"]);
+    });
+
+    it("throws when the action has no transition from the position", () => {
+      const workflow = createMockWorkflow();
+
+      expect(() =>
+        workflow.getTransition(
+          Position.from("PHASE_1:STAGE_1:IN_PROGRESS"),
+          "final-approve",
+        ),
+      ).toThrow(
+        "Workflow test-workflow does not support transition from PHASE_1:STAGE_1:IN_PROGRESS with action final-approve",
+      );
+    });
+  });
+
+  describe("getNextPosition", () => {
+    it("returns the target position of the action's transition", () => {
+      const workflow = createMockWorkflow();
+
+      expect(
+        workflow.getNextPosition(
+          Position.from("PHASE_1:STAGE_1:IN_PROGRESS"),
+          "reject",
+        ),
+      ).toEqual(Position.from("PHASE_1:STAGE_1:REJECTED"));
     });
   });
 

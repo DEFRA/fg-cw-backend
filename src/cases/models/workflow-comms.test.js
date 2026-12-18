@@ -3,6 +3,7 @@ import { WorkflowComms } from "./workflow-comms.js";
 
 const definition = (overrides = {}) => ({
   code: "DRAFT_AGREEMENT_READY",
+  name: "Draft Agreement Ready",
   notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
   recipient: "both",
   crn: "$.payload.identifiers.crn",
@@ -77,6 +78,8 @@ describe("WorkflowComms", () => {
     });
 
     it.each([
+      ["no name", { name: undefined }, '"name" is required'],
+      ["an empty name", { name: "" }, '"name" is not allowed to be empty'],
       [
         "no template id",
         { notifyTemplateId: undefined },
@@ -220,6 +223,7 @@ describe("WorkflowComms", () => {
       ["a recipient that is a path", { recipient: "$.payload.email" }],
       ["an empty path", { crn: "$." }],
       ["a lower case code", { code: "draft-agreement-ready" }],
+      ["no name", { name: undefined }],
     ])(
       "loads stored comms with %s, which publishing would now reject",
       (_, overrides) => {

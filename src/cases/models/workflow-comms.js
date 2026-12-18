@@ -74,6 +74,7 @@ export class WorkflowComms {
     );
 
     this.code = value.code;
+    this.name = value.name;
     this.notifyTemplateId = value.notifyTemplateId;
     this.recipient = value.recipient;
     this.crn = value.crn;
@@ -95,6 +96,7 @@ export class WorkflowComms {
 
 WorkflowComms.validationSchema = Joi.object({
   code: Joi.string().required(),
+  name: Joi.string().optional(),
   notifyTemplateId: Joi.string().required(),
   recipient: Joi.string().required(),
   crn: Joi.string().required(),
@@ -105,6 +107,7 @@ WorkflowComms.validationSchema = Joi.object({
 
 WorkflowComms.definitionSchema = Joi.object({
   code: Code.required(),
+  name: Joi.string().required(),
   notifyTemplateId: NotifyId.required(),
   // Who the grants comms orchestrator sends to: the business, the customer or
   // both. The values come from the publisher package, so this rule matches the
