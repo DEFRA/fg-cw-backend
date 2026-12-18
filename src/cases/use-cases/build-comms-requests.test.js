@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { CommsRequestEvent } from "../events/comms-request.event.js";
+import { Case } from "../models/case.js";
+import { WorkflowComms } from "../models/workflow-comms.js";
+import { Workflow } from "../models/workflow.js";
+import { buildCommsRequests } from "./build-comms-requests.js";
+
+const comms = (code, overrides = {}) =>
+  new WorkflowComms({
+    code,
+    name: `${code} email`,
+    notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+    recipient: "both",
+    crn: "$.payload.identifiers.crn",
+    sbi: "$.payload.identifiers.sbi",
+    ...overrides,
+  });
+
+const workflowWith = (...entries) => {
+  const workflow = Workflow.createMock();
+  workflow.comms = entries;
+  return workflow;
+};
+
+const caseWith = (identifiers) =>
+  Case.createMock({
+    caseRef: "CASE-REF-001",
+    workflowCode: "pigs-might-fly",
+    payload: { identifiers },
+  });
+
+const identifiers = { crn: "1100000001", sbi: "900000001" };
+
+describe("buildCommsRequests", () => {
+  it("builds nothing when the transition sends no comms", async () => {
+    const requests = await buildCommsRequests({
+      workflow: workflowWith(comms("AGREEMENT_OFFERED")),
+      kase: caseWith(identifiers),
+      sendComms: undefined,
+    });
+
+    expect(requests).toEqual([]);
+  });
+
+  it("builds a request from the comms and the case's CRN and SBI", async () => {
+    const [request] = await buildCommsRequests({
+      workflow: workflowWith(comms("AGREEMENT_OFFERED")),
+      kase: caseWith(identifiers),
+      sendComms: ["AGREEMENT_OFFERED"],
+    });
+
+    expect(request).toBeInstanceOf(CommsRequestEvent);
+    expect(request.eventData).toMatchObject({
+      caseReference: "CASE-REF-001",
+      grantType: "pigs-might-fly",
+      crn: "1100000001",
+      sbi: "900000001",
+      recipient: "both",
+      templateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+    });
+  });
+
+  it("builds one request for each comms, in order", async () => {
+    const requests = await buildCommsRequests({
+      workflow: workflowWith(
+        comms("AGREEMENT_OFFERED"),
+        comms("CASEWORKER_NOTIFIED", {
+          notifyTemplateId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        }),
+      ),
+      kase: caseWith(identifiers),
+      sendComms: ["CASEWORKER_NOTIFIED", "AGREEMENT_OFFERED"],
+    });
+
+    expect(requests.map((request) => request.eventData.templateId)).toEqual([
+      "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+    ]);
+    expect(new Set(requests.map((request) => request.correlationId)).size).toBe(
+      2,
+    );
+  });
+
+  it("sends no template data, even when the comms has personalisation", async () => {
+    const [request] = await buildCommsRequests({
+      workflow: workflowWith(
+        comms("AGREEMENT_OFFERED", {
+          personalisation: { caseRef: "$.caseRef" },
+        }),
+      ),
+      kase: caseWith(identifiers),
+      sendComms: ["AGREEMENT_OFFERED"],
+    });
+
+    expect(request.eventData.templateData).toEqual({});
+  });
+
+  it("reads the CRN and SBI with a JSONata expression", async () => {
+    const [request] = await buildCommsRequests({
+      workflow: workflowWith(
+        comms("AGREEMENT_OFFERED", {
+          crn: "jsonata:$.payload.identifiers.crn",
+          sbi: "jsonata:$.payload.identifiers.sbi",
+        }),
+      ),
+      kase: caseWith(identifiers),
+      sendComms: ["AGREEMENT_OFFERED"],
+    });
+
+    expect(request.eventData).toMatchObject({
+      crn: "1100000001",
+      sbi: "900000001",
+    });
+  });
+
+  it.each([
+    ["CRN", { sbi: "900000001" }, "eventData.crn"],
+    ["SBI", { crn: "1100000001" }, "eventData.sbi"],
+  ])(
+    "rejects a case with no %s, naming the comms",
+    async (_, caseIdentifiers, field) => {
+      await expect(
+        buildCommsRequests({
+          workflow: workflowWith(comms("AGREEMENT_OFFERED")),
+          kase: caseWith(caseIdentifiers),
+          sendComms: ["AGREEMENT_OFFERED"],
+        }),
+      ).rejects.toThrow(
+        new RegExp(`Invalid comms request "AGREEMENT_OFFERED": "${field}"`),
+      );
+    },
+  );
+});

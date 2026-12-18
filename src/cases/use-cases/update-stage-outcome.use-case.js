@@ -12,9 +12,11 @@ import { withTransaction } from "../../common/with-transaction.js";
 import { outboxStamps } from "../../events/stamps.js";
 import { IdpRoles } from "../../users/models/idp-roles.js";
 import { CaseStatusUpdatedEvent } from "../events/case-status-updated.event.js";
+import { createCommsRequestOutbox } from "../events/comms-request.event.js";
 import { Outbox } from "../models/outbox.js";
 import { update } from "../repositories/case.repository.js";
 import { insertMany } from "../repositories/outbox.repository.js";
+import { buildCommsRequests } from "./build-comms-requests.js";
 import { ensureCasePosition } from "./ensure-case-position.use-case.js";
 import { loadCase } from "./load-case.js";
 import {
@@ -44,7 +46,10 @@ const updateStageOutcome = async (command, session) => {
 
   const previousPosition = kase.position;
 
-  const targetPosition = workflow.getNextPosition(kase.position, actionCode);
+  const { targetPosition, sendComms } = workflow.getTransition(
+    kase.position,
+    actionCode,
+  );
   await ensureCasePosition(kase, workflow, targetPosition);
 
   kase.updateStageOutcome({
@@ -53,6 +58,12 @@ const updateStageOutcome = async (command, session) => {
     comment,
     createdBy: user.id,
   });
+
+  // Built before anything is written. A transition back to the same status
+  // leaves the case as it was, so it sends nothing.
+  const commsRequests = previousPosition.equals(targetPosition)
+    ? []
+    : await buildCommsRequests({ workflow, kase, sendComms });
 
   await update(kase, session);
 
@@ -74,6 +85,7 @@ const updateStageOutcome = async (command, session) => {
         segregationRef,
         ...outboxStamps(caseStatusEvent, { segregationRef }),
       }),
+      ...commsRequests.map(createCommsRequestOutbox),
     ],
     session,
   );

@@ -1,9 +1,11 @@
 import Boom from "@hapi/boom";
 import { describe, expect, it, vi } from "vitest";
+import { config } from "../../common/config.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import { User } from "../../users/models/user.js";
 import { Case } from "../models/case.js";
 import { Position } from "../models/position.js";
+import { WorkflowComms } from "../models/workflow-comms.js";
 import { Workflow } from "../models/workflow.js";
 import { findById, update } from "../repositories/case.repository.js";
 import { insertMany } from "../repositories/outbox.repository.js";
@@ -29,13 +31,13 @@ describe("updateStageOutcomeUseCase", () => {
       anyOf: [],
     };
     workflow.validateStageActionComment = vi.fn();
-    workflow.getNextPosition = vi.fn().mockReturnValue(
-      new Position({
+    workflow.getTransition = vi.fn().mockReturnValue({
+      targetPosition: new Position({
         phaseCode: "PHASE_1",
         stageCode: "STAGE_2",
         statusCode: "STATUS_1",
       }),
-    );
+    });
     kase.updateStageOutcome = vi.fn();
     findById.mockResolvedValue(kase);
     resolveWorkflowForCase.mockResolvedValue({
@@ -103,7 +105,7 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(targetPosition);
+      mockWorkflow.getTransition = vi.fn().mockReturnValue({ targetPosition });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -155,7 +157,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -200,7 +204,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn(() => {
         mockCase.currentStage = newStage;
       });
@@ -222,7 +228,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -261,7 +269,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -273,6 +283,108 @@ describe("updateStageOutcomeUseCase", () => {
         comment: "Test comment",
         createdBy: mockUser.id,
       });
+    });
+  });
+
+  describe("comms", () => {
+    const nextPosition = new Position({
+      phaseCode: "PHASE_1",
+      stageCode: "STAGE_2",
+      statusCode: "STATUS_1",
+    });
+
+    const setUp = ({ identifiers, targetPosition = nextPosition } = {}) => {
+      const session = {};
+      withTransaction.mockImplementation(async (cb) => cb(session));
+      const kase = Case.createMock({
+        caseRef: "ABC-123",
+        payload: {
+          identifiers: identifiers ?? { crn: "1100000001", sbi: "900000001" },
+        },
+      });
+      const workflow = Workflow.createMock();
+      workflow.comms = [
+        new WorkflowComms({
+          code: "AGREEMENT_OFFERED",
+          name: "Agreement offer email",
+          notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+          recipient: "both",
+          crn: "$.payload.identifiers.crn",
+          sbi: "$.payload.identifiers.sbi",
+        }),
+      ];
+      workflow.validateStageActionComment = vi.fn();
+      workflow.getTransition = vi.fn().mockReturnValue({
+        targetPosition: targetPosition ?? kase.position,
+        sendComms: ["AGREEMENT_OFFERED"],
+      });
+      kase.updateStageOutcome = vi.fn();
+      findById.mockResolvedValue(kase);
+      update.mockResolvedValue(kase);
+      resolveWorkflowForCase.mockResolvedValue({
+        workflow,
+        resolvedVersion: null,
+      });
+
+      return { session, kase };
+    };
+
+    // withAudit writes its own row to the outbox, so look for the case's.
+    const caseInserts = () =>
+      insertMany.mock.calls.filter(([rows]) =>
+        rows.some((row) => row.eventType !== "Audit"),
+      );
+
+    const run = (kase) =>
+      updateStageOutcomeUseCase({
+        caseId: kase._id,
+        actionCode: "APPROVE",
+        user: User.createMock(),
+      });
+
+    it("writes the comms requests in the same insert as the status event", async () => {
+      const { session, kase } = setUp();
+
+      await run(kase);
+
+      expect(caseInserts()).toHaveLength(1);
+      const [[rows, usedSession]] = caseInserts();
+      expect(usedSession).toBe(session);
+      expect(rows.map((row) => row.eventType)).toEqual([
+        "CaseStatusUpdated",
+        "CommsRequest",
+      ]);
+      expect(rows[1]).toMatchObject({
+        target: config.get("aws.sns.commsRequestTopicArn"),
+        segregationRef: `ABC-123-${kase.workflowCode}`,
+      });
+      expect(rows[1].event.eventData).toMatchObject({
+        caseReference: "ABC-123",
+        crn: "1100000001",
+        sbi: "900000001",
+        templateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+        templateData: {},
+      });
+    });
+
+    it("sends no comms for a transition back to the same status", async () => {
+      const { kase } = setUp({ targetPosition: null });
+
+      await run(kase);
+
+      const [[rows]] = caseInserts();
+      expect(rows.map((row) => row.eventType)).toEqual(["CaseStatusUpdated"]);
+    });
+
+    it("writes nothing when a comms request cannot be built", async () => {
+      const { kase } = setUp({ identifiers: { sbi: "900000001" } });
+
+      await expect(run(kase)).rejects.toThrow(
+        'Invalid comms request "AGREEMENT_OFFERED"',
+      );
+
+      expect(update).not.toHaveBeenCalled();
+      expect(caseInserts()).toEqual([]);
     });
   });
 
@@ -359,7 +471,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockRejectedValue(updateError);
 
@@ -391,7 +505,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -420,7 +536,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn(() => {
         throw caseError;
       });
@@ -457,7 +575,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
@@ -496,7 +616,9 @@ describe("updateStageOutcomeUseCase", () => {
         resolvedVersion: null,
       });
       mockWorkflow.validateStageActionComment = vi.fn();
-      mockWorkflow.getNextPosition = vi.fn().mockReturnValue(mockCase.position);
+      mockWorkflow.getTransition = vi
+        .fn()
+        .mockReturnValue({ targetPosition: mockCase.position });
       mockCase.updateStageOutcome = vi.fn();
       update.mockResolvedValue(mockCase);
 
