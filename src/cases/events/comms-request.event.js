@@ -85,6 +85,9 @@ export class CommsRequestEvent {
         caseReference: caseRef,
         sbi,
         crn,
+        // The grant's code, which tells the orchestrator which grant the
+        // request is for. A name the customer reads, such as "Pigs Might Fly",
+        // goes in templateData instead, from the comms personalisation.
         grantType: workflowCode,
         commsType: COMMS_TYPE_EMAIL,
         recipient: comms?.recipient,

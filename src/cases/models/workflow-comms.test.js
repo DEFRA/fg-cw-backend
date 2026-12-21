@@ -41,6 +41,14 @@ describe("WorkflowComms", () => {
       expect(comms.emailReplyToId).toBeUndefined();
     });
 
+    it("accepts an empty personalisation value for the orchestrator to fill", () => {
+      const comms = WorkflowComms.fromDefinition(
+        definition({ personalisation: { personName: "" } }),
+      );
+
+      expect(comms.personalisation).toEqual({ personName: "" });
+    });
+
     it("accepts fixed text and paths as personalisation", () => {
       expect(() =>
         WorkflowComms.fromDefinition(
@@ -224,6 +232,10 @@ describe("WorkflowComms", () => {
       ["an empty path", { crn: "$." }],
       ["a lower case code", { code: "draft-agreement-ready" }],
       ["no name", { name: undefined }],
+      [
+        "an empty personalisation value",
+        { personalisation: { personName: "" } },
+      ],
     ])(
       "loads stored comms with %s, which publishing would now reject",
       (_, overrides) => {

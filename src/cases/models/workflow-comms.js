@@ -52,7 +52,10 @@ const CasePath = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: false }))
   .messages(messages);
 
+// An empty value is a placeholder the orchestrator fills, such as a name it
+// looks up from the DAL.
 const PersonalisationValue = Joi.string()
+  .allow("")
   .custom((value, helpers) => checkPath(value, helpers, { allowText: true }))
   .messages(messages);
 
@@ -101,7 +104,9 @@ WorkflowComms.validationSchema = Joi.object({
   recipient: Joi.string().required(),
   crn: Joi.string().required(),
   sbi: Joi.string().required(),
-  personalisation: Joi.object().pattern(Joi.string(), Joi.string()).optional(),
+  personalisation: Joi.object()
+    .pattern(Joi.string(), Joi.string().allow(""))
+    .optional(),
   emailReplyToId: Joi.string().optional(),
 }).label("WorkflowComms");
 

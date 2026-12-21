@@ -81,18 +81,38 @@ describe("buildCommsRequests", () => {
     );
   });
 
-  it("sends no template data, even when the comms has personalisation", async () => {
+  it("sends no template data when the comms has no personalisation", async () => {
+    const [request] = await buildCommsRequests({
+      workflow: workflowWith(comms("AGREEMENT_OFFERED")),
+      kase: caseWith(identifiers),
+      sendComms: ["AGREEMENT_OFFERED"],
+    });
+
+    expect(request.eventData.templateData).toEqual({});
+  });
+
+  it("sends the personalisation as template data, reading paths from the case", async () => {
     const [request] = await buildCommsRequests({
       workflow: workflowWith(
         comms("AGREEMENT_OFFERED", {
-          personalisation: { caseRef: "$.caseRef" },
+          personalisation: {
+            personName: "",
+            caseReference: "$.caseRef",
+            grantType: "Pigs Might Fly",
+            schemeCode: "jsonata:$uppercase($.workflowCode)",
+          },
         }),
       ),
       kase: caseWith(identifiers),
       sendComms: ["AGREEMENT_OFFERED"],
     });
 
-    expect(request.eventData.templateData).toEqual({});
+    expect(request.eventData.templateData).toEqual({
+      personName: "",
+      caseReference: "CASE-REF-001",
+      grantType: "Pigs Might Fly",
+      schemeCode: "PIGS-MIGHT-FLY",
+    });
   });
 
   it("reads the CRN and SBI with a JSONata expression", async () => {
