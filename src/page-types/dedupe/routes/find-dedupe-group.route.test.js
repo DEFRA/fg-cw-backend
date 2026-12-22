@@ -58,15 +58,15 @@ describe("findDedupeGroupRoute", () => {
     });
   });
 
-  it("passes a compound group key decoded", async () => {
+  it("passes a compound group key as the group has it", async () => {
     viewDedupeGroupUseCase.mockResolvedValue({ data: {} });
 
     await inject(
-      "/case-types/water-management/pages/application-checks/groups/900000001_A%2F1",
+      "/case-types/water-management/pages/application-checks/groups/900000001_A%252F1",
     );
 
     expect(viewDedupeGroupUseCase).toHaveBeenCalledWith(
-      expect.objectContaining({ groupKey: "900000001_A/1" }),
+      expect.objectContaining({ groupKey: "900000001_A%2F1" }),
     );
   });
 

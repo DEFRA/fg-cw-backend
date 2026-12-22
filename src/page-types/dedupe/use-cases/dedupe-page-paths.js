@@ -4,3 +4,6 @@ export const createDedupePagePath = ({ caseType, pageId }) =>
 // groupKey is encoded again so the route parameter decodes back to it exactly.
 export const createGroupHref = ({ caseType, pageId, groupKey }) =>
   `${createDedupePagePath({ caseType, pageId })}/groups/${encodeURIComponent(groupKey)}`;
+
+export const createCompareHref = ({ caseType, pageId, groupKey }) =>
+  `${createGroupHref({ caseType, pageId, groupKey })}/compare`;

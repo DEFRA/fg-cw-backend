@@ -180,6 +180,87 @@ On a dedupe page's `group.header`, a `back-link` without `text` or `href` is rej
 }
 ```
 
+## Comparison Table Component
+
+Use `comparison-table` in a dedupe page's `compare.content` to show the answers of every case in a group side by side: one column per case and one row per question, grouped into sections. The frontend lets it scroll sideways with the row labels kept in view.
+
+### Properties
+
+- `component`: must be `"comparison-table"`
+- `columnsRef`: the items to give a column each, such as `"$.cases[*]"` on the Compare page, where the cases are in the group page's order
+- `columnHeading`: required, each column's heading, read against its item, for example `"Case @.caseRef"`
+- `caption`: optional, the table's caption, hidden but read out by screen readers
+- `emptyValue`: optional, what a cell with no answer shows, for example `"Not asked"`
+- `sections`: at least one, each with:
+  - `title`: the section heading
+  - `rows`: at least one, each with a `label`, a `text` read against each column's item in turn (`@.` is the item), and an optional `format`
+
+A `comparison-table` with no `columnsRef`, `columnHeading` or `sections`, a section with no `title` or `rows`, or a row with no `label` or `text` is rejected when the workflow is built.
+
+### Behaviour
+
+- Every row is shown, even when no item has an answer.
+- A cell's value is a list of lines. A list answer gives one line per item, each with the row's `format` applied; a missing answer gives no lines, and the frontend shows `emptyValue`.
+- On the Compare page, `$.group.key` holds the group's values and `$.cases` the group's cases with all their data, plus `@.caseHref`, `@.statusName` and `@.statusTheme`.
+
+### Resolved shape
+
+```json
+{
+  "component": "comparison-table",
+  "caption": "Applications for SBI 900000001",
+  "emptyValue": "Not asked",
+  "columns": [{ "text": "Case CASE-1" }, { "text": "Case CASE-2" }],
+  "sections": [
+    {
+      "title": "Items and estimated cost",
+      "rows": [{ "label": "Total estimated cost", "values": [["£68,900"], []] }]
+    }
+  ]
+}
+```
+
+### Example
+
+```json
+{
+  "component": "comparison-table",
+  "caption": "Applications for SBI $.group.key.sbi, one column for each case ID",
+  "columnsRef": "$.cases[*]",
+  "columnHeading": "Case @.caseRef",
+  "emptyValue": "Not asked",
+  "sections": [
+    {
+      "title": "Items and estimated cost",
+      "rows": [
+        {
+          "label": "Total estimated cost",
+          "text": "@.payload.answers.totalEstimatedCost",
+          "format": "money"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### The link to the Compare page
+
+A dedupe page's group page gets `$.compareHref`, the address of the group's Compare page, only when the page has a `compare` block. Wrap the link line in a `conditional` on it, so that the line is left out when there is no Compare page:
+
+```json
+{
+  "component": "conditional",
+  "condition": "$.compareHref",
+  "whenTrue": {
+    "component": "url",
+    "text": "Online (opens in a new tab)",
+    "href": "$.compareHref",
+    "target": "_blank"
+  }
+}
+```
+
 ## Formats
 
 A component with `text` can set `format` to show its value formatted. An unknown format, or a value the format cannot handle, logs a warning and shows the value as it is.

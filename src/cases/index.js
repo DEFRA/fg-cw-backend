@@ -22,6 +22,7 @@ import { findCasesRoute } from "./routes/find-cases.route.js";
 import { countDeadLetters as countInboxDeadLetters } from "./repositories/inbox.repository.js";
 import { countDeadLetters as countOutboxDeadLetters } from "./repositories/outbox.repository.js";
 import { findCaseTypesRoute } from "./routes/find-case-types.route.js";
+import { findDedupeCompareRoute } from "../page-types/dedupe/routes/find-dedupe-compare.route.js";
 import { findDedupeGroupRoute } from "../page-types/dedupe/routes/find-dedupe-group.route.js";
 import { findDedupeListRoute } from "../page-types/dedupe/routes/find-dedupe-list.route.js";
 import { findWorkflowsRoute } from "./routes/find-workflows.route.js";
@@ -91,6 +92,7 @@ export const cases = {
       findCaseTypesRoute,
       findDedupeListRoute,
       findDedupeGroupRoute,
+      findDedupeCompareRoute,
       reportCasesRoute,
       findCaseByIdRoute,
       updateStageOutcomeRoute,

@@ -2,6 +2,8 @@ import { caseRefName, resolveCaseRef } from "../../../common/resolve-json.js";
 
 export const DEDUPE_PAGE_TYPE = "dedupe";
 
+export const COMPARISON_TABLE = "comparison-table";
+
 const MIN_GROUP_SIZE = 2;
 
 const isBlank = (value) =>
@@ -56,6 +58,10 @@ export class DedupePage {
 
   get group() {
     return this.configuration.group;
+  }
+
+  get compare() {
+    return this.configuration.compare;
   }
 
   get groupKeyNames() {

@@ -31,7 +31,18 @@ const applicationChecks = {
       details: [{ component: "text", text: "SBI @.sbi (@.count)" }],
     },
     group: {
-      header: [{ component: "heading", text: "Check SBI $.group.key.sbi" }],
+      header: [
+        { component: "heading", text: "Check SBI $.group.key.sbi" },
+        {
+          component: "conditional",
+          condition: "$.compareHref",
+          whenTrue: {
+            component: "url",
+            text: "Compare",
+            href: "$.compareHref",
+          },
+        },
+      ],
       assignedToLabel: "Assigned to",
       sort: [{ value: "@.payload.submittedAt", order: "ascending" }],
       data: {
@@ -44,14 +55,34 @@ const applicationChecks = {
         status: [{ component: "text", text: "@.name" }],
       },
     },
+    compare: {
+      content: [
+        {
+          component: "comparison-table",
+          caption: "Applications for SBI $.group.key.sbi",
+          columnsRef: "$.cases[*]",
+          columnHeading: "Case @.caseRef",
+          emptyValue: "Not asked",
+          sections: [
+            {
+              title: "Project location",
+              rows: [
+                { label: "Easting", text: "@.payload.answers.easting" },
+                { label: "Northing", text: "@.payload.answers.northing" },
+              ],
+            },
+          ],
+        },
+      ],
+    },
   },
 };
 
-const dedupeCase = ({ caseRef, sbi, submittedAt, ...position }) =>
+const dedupeCase = ({ caseRef, sbi, submittedAt, answers, ...position }) =>
   createCase(cases, {
     workflowCode: CASE_TYPE,
     caseRef,
-    payload: { submittedAt, identifiers: { sbi } },
+    payload: { submittedAt, identifiers: { sbi }, answers },
     ...position,
   });
 
@@ -81,11 +112,20 @@ describe("dedupe page", () => {
       caseRef: "DEDUPE-2",
       sbi: "900000001",
       submittedAt: "2026-06-09T10:00:00.000Z",
+      answers: { easting: 200000 },
     });
     await dedupeCase({
       caseRef: "DEDUPE-1",
       sbi: "900000001",
       submittedAt: "2026-06-08T10:00:00.000Z",
+      answers: { easting: 100000 },
+    });
+    await dedupeCase({
+      caseRef: "DEDUPE-1-WITHDRAWN",
+      sbi: "900000001",
+      submittedAt: "2026-06-07T10:00:00.000Z",
+      answers: { easting: 300000 },
+      currentStatus: "WITHDRAWN",
     });
     await dedupeCase({
       caseRef: "DEDUPE-WITHDRAWN",
@@ -143,6 +183,11 @@ describe("dedupe page", () => {
       expect(res.statusCode).toBe(200);
       expect(payload.data.header).toEqual([
         { component: "heading", text: "Check SBI 900000001" },
+        {
+          component: "url",
+          text: "Compare",
+          href: `/case-types/${CASE_TYPE}/application-checks/groups/900000001/compare`,
+        },
       ]);
       expect(payload.data.table.head).toEqual(["Case ID", "Status"]);
       expect(
@@ -173,6 +218,51 @@ describe("dedupe page", () => {
 
       await expect(
         wreck.get(`${PAGE_PATH}/groups/900000001`),
+      ).rejects.toMatchObject({ output: { statusCode: 403 } });
+    });
+  });
+
+  describe("GET /case-types/{caseType}/pages/{pageId}/groups/{groupKey}/compare", () => {
+    it("compares the group's counting cases, earliest submitted first", async () => {
+      const { res, payload } = await wreck.get(
+        `${PAGE_PATH}/groups/900000001/compare`,
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(payload.data.page).toEqual({
+        id: "application-checks",
+        title: "Application checks",
+      });
+      expect(payload.data.content).toEqual([
+        {
+          component: "comparison-table",
+          caption: "Applications for SBI 900000001",
+          emptyValue: "Not asked",
+          columns: [{ text: "Case DEDUPE-1" }, { text: "Case DEDUPE-2" }],
+          sections: [
+            {
+              title: "Project location",
+              rows: [
+                { label: "Easting", values: [[100000], [200000]] },
+                { label: "Northing", values: [[], []] },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it("is not found for a key held by only one counting case", async () => {
+      await expect(
+        wreck.get(`${PAGE_PATH}/groups/900000002/compare`),
+      ).rejects.toMatchObject({ output: { statusCode: 404 } });
+    });
+
+    it("is forbidden without the roles for the page's scope stage", async () => {
+      await changeUserAppRoles(admin, {});
+
+      await expect(
+        wreck.get(`${PAGE_PATH}/groups/900000001/compare`),
       ).rejects.toMatchObject({ output: { statusCode: 403 } });
     });
   });

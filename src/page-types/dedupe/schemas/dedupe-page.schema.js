@@ -1,5 +1,5 @@
 import Joi from "joi";
-import { DEDUPE_PAGE_TYPE } from "../models/dedupe-page.js";
+import { COMPARISON_TABLE, DEDUPE_PAGE_TYPE } from "../models/dedupe-page.js";
 
 const sortSchema = Joi.array().items(
   Joi.object({
@@ -25,6 +25,35 @@ const groupSchema = Joi.object({
   data: dataSchema,
   headings: Joi.object().pattern(Joi.string(), Joi.string()).required(),
   columns: columnsSchema,
+});
+
+const comparisonRowSchema = Joi.object({
+  label: Joi.string().required(),
+  text: Joi.string().required(),
+  format: Joi.string(),
+});
+
+const comparisonSectionSchema = Joi.object({
+  title: Joi.string().required(),
+  rows: Joi.array().items(comparisonRowSchema).min(1).required(),
+});
+
+const comparisonTableSchema = Joi.object({
+  component: Joi.string().valid(COMPARISON_TABLE).required(),
+  caption: Joi.string(),
+  columnsRef: Joi.string().required(),
+  columnHeading: Joi.string().required(),
+  emptyValue: Joi.string(),
+  sections: Joi.array().items(comparisonSectionSchema).min(1).required(),
+}).unknown();
+
+const compareContentItemSchema = Joi.alternatives().conditional(
+  Joi.object({ component: Joi.valid(COMPARISON_TABLE).required() }).unknown(),
+  { then: comparisonTableSchema, otherwise: Joi.object() },
+);
+
+const compareSchema = Joi.object({
+  content: Joi.array().items(compareContentItemSchema).min(1).required(),
 });
 
 const dedupeConfigurationSchema = Joi.object({
@@ -57,6 +86,7 @@ const dedupeConfigurationSchema = Joi.object({
   data: dataSchema,
   columns: columnsSchema,
   group: groupSchema.required(),
+  compare: compareSchema,
 });
 
 export const dedupePageSchema = Joi.object({

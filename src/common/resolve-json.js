@@ -125,6 +125,9 @@ const handleSpecialCases = async ({ path, root, row }) => {
   if (isTable(path)) {
     return resolveTableSection({ path, root, row });
   }
+  if (isComparisonTable(path)) {
+    return resolveComparisonTable({ path, root, row });
+  }
   if (isAccordion(path)) {
     return resolveAccordionSection({ path, root, row });
   }
@@ -137,11 +140,7 @@ const handleSpecialCases = async ({ path, root, row }) => {
   if (isComponentContainer(path)) {
     return resolveComponentContainer({ path, root, row });
   }
-  const urlTemplateResult = handleUrlTemplate({ path, root, row });
-  if (urlTemplateResult !== null) {
-    return urlTemplateResult;
-  }
-  return null;
+  return handleUrlTemplate({ path, root, row });
 };
 
 const handleUrlTemplate = ({ path, root, row }) => {
@@ -152,6 +151,8 @@ const handleUrlTemplate = ({ path, root, row }) => {
 };
 
 const isTable = (path) => path.rowsRef && path.rows;
+const isComparisonTable = (path) =>
+  path.component === "comparison-table" && path.columnsRef && path.sections;
 const isAccordion = (path) =>
   path.component === "accordion" && path.itemsRef && path.items;
 const isRepeat = (path) =>
@@ -236,6 +237,66 @@ const resolveTableSection = async ({ path, root, row }) => {
   resolvedSection.rows = tableRows;
 
   return resolvedSection;
+};
+
+const isAnswered = (value) =>
+  value !== undefined && value !== null && value !== "";
+
+// A value is the list of lines to show, one per item of a list answer. A
+// missing answer gives no lines, for the frontend to show the emptyValue.
+const toLines = (value, format) =>
+  toArray(value)
+    .filter(isAnswered)
+    .map((line) => (format ? applyFormat(line, format) : line));
+
+const resolveComparisonRow = async ({ path, root, row, items }) => {
+  const { label, text, format } = path;
+
+  const values = await Promise.all(
+    items.map(async (item) =>
+      toLines(await resolveJSONPath({ root, path: text, row: item }), format),
+    ),
+  );
+
+  return {
+    label: await resolveJSONPath({ root, path: label, row }),
+    values,
+  };
+};
+
+const resolveComparisonSection = async ({ path, root, row, items }) => ({
+  title: await resolveJSONPath({ root, path: path.title, row }),
+  rows: await Promise.all(
+    path.rows.map((rowPath) =>
+      resolveComparisonRow({ path: rowPath, root, row, items }),
+    ),
+  ),
+});
+
+// One column per item of columnsRef. Each row's text is read against every
+// item in turn, so @. is the item.
+const resolveComparisonTable = async ({ path, root, row }) => {
+  const { columnsRef, columnHeading, sections, ...resolvable } = path;
+  const items = await resolveDataRef({ root, path: columnsRef, row });
+
+  const resolvedTable = await resolveJSONPath({
+    root,
+    path: resolvable,
+    row,
+  });
+
+  resolvedTable.columns = await Promise.all(
+    items.map(async (item) => ({
+      text: await resolveJSONPath({ root, path: columnHeading, row: item }),
+    })),
+  );
+  resolvedTable.sections = await Promise.all(
+    sections.map((section) =>
+      resolveComparisonSection({ path: section, root, row, items }),
+    ),
+  );
+
+  return resolvedTable;
 };
 
 const resolveAccordionSection = async ({ path, root, row }) => {
