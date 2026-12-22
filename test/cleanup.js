@@ -18,12 +18,14 @@ beforeEach(async () => {
     db.collection("inbox").deleteMany({}),
     db.collection("outbox").deleteMany({}),
     db.collection("case_series").deleteMany({}),
+    db.collection("notifications").deleteMany({}),
   ]);
 
   await purgeQueues([
     env.CW__SQS__CREATE_NEW_CASE_URL,
     env.CW__SQS__UPDATE_STATUS_URL,
     env.GAS__SQS__UPDATE_STATUS,
+    env.COMMS_REQUEST_TAP_QUEUE_URL,
   ]);
 });
 

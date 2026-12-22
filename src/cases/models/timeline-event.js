@@ -171,6 +171,17 @@ export class TimelineEvent {
       createdBy,
     });
   }
+
+  // The caseworker reads which email was asked for, such as "Agreement offer
+  // email requested".
+  static createEmailRequested({ comms, notificationId, createdBy }) {
+    return TimelineEvent.create({
+      eventType: EventEnums.eventTypes.EMAIL_REQUESTED,
+      data: { commsCode: comms.code, notificationId },
+      description: `${comms.displayName} requested`,
+      createdBy,
+    });
+  }
 }
 
 export const toTimelineEvents = (timelineEventDocs, comments) => {

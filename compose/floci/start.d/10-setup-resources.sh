@@ -184,8 +184,10 @@ create_standard_topic_and_queue "gfr__sns___config_update" "cw__sqs__config_vers
 create_standard_topic "cw__sns__audit_topic_arn" & pids+=($!)
 
 # Standard (non-FIFO) topic for customer comms requests to the grants comms
-# orchestrator. Its envelope has no room for a MessageGroupId.
-create_standard_topic "caseworking_comms_request" & pids+=($!)
+# orchestrator. Its envelope has no room for a MessageGroupId. The orchestrator
+# doesn't run here, so a tap queue stands in for its queue: the integration
+# tests read what Caseworking published from it, and so can a local run.
+create_standard_topic_and_queue "caseworking_comms_request" "caseworking_comms_request_tap" & pids+=($!)
 
 for pid in "${pids[@]}"; do
   if ! wait "$pid"; then

@@ -61,13 +61,13 @@ describe("updateStageOutcomeUseCase audit", () => {
     const mockCase = Case.createMock({ originalConfigVersion: "1.0.0" });
     const mockWorkflow = Workflow.createMock();
     mockWorkflow.validateStageActionComment = vi.fn();
-    mockWorkflow.getNextPosition = vi.fn().mockReturnValue(
-      new Position({
+    mockWorkflow.getTransition = vi.fn().mockReturnValue({
+      targetPosition: new Position({
         phaseCode: "PHASE_1",
         stageCode: "STAGE_2",
         statusCode: "STATUS_1",
       }),
-    );
+    });
     mockCase.updateStageOutcome = vi.fn();
     findById.mockResolvedValue(mockCase);
     findLatestForMajor.mockResolvedValue({ version: "1.0.0" });

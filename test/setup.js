@@ -52,6 +52,7 @@ export const setup = async ({ globalConfig }) => {
     env.CW__SQS__UPDATE_STATUS_URL,
     env.GAS__SQS__UPDATE_STATUS,
     env.CW__SQS__CONFIG_VERSION_QUEUE_URL,
+    env.COMMS_REQUEST_TAP_QUEUE_URL,
   ]);
 
   if (env.PRINT_LOGS) {

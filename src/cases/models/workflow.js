@@ -333,7 +333,7 @@ export class Workflow {
     });
   }
 
-  getNextPosition(position, actionCode) {
+  getTransition(position, actionCode) {
     const stage = this.getStage(position);
     const transition = stage.getTransition(position, actionCode);
 
@@ -343,7 +343,11 @@ export class Workflow {
       );
     }
 
-    return transition.targetPosition;
+    return transition;
+  }
+
+  getNextPosition(position, actionCode) {
+    return this.getTransition(position, actionCode).targetPosition;
   }
 
   findExternalAction(actionCode) {

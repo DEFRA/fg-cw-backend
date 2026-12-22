@@ -9,6 +9,7 @@ import {
   isJSONataExpression,
   isRootRef,
   isRowRef,
+  resolveRootValue,
 } from "../../common/resolve-json.js";
 import { validateProps } from "../../common/validation.js";
 import { Code } from "../schemas/task.schema.js";
@@ -52,7 +53,10 @@ const CasePath = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: false }))
   .messages(messages);
 
+// An empty value is a placeholder the orchestrator fills, such as a name it
+// looks up from the DAL.
 const PersonalisationValue = Joi.string()
+  .allow("")
   .custom((value, helpers) => checkPath(value, helpers, { allowText: true }))
   .messages(messages);
 
@@ -74,12 +78,57 @@ export class WorkflowComms {
     );
 
     this.code = value.code;
+    this.name = value.name;
     this.notifyTemplateId = value.notifyTemplateId;
     this.recipient = value.recipient;
     this.crn = value.crn;
     this.sbi = value.sbi;
     this.personalisation = value.personalisation;
     this.emailReplyToId = value.emailReplyToId;
+  }
+
+  // Stored workflows may predate comms names, so the code stands in for one.
+  get displayName() {
+    return this.name ?? this.code;
+  }
+
+  // The values for the template's placeholders, read from the case. Every path
+  // must find a value that isn't empty, alone or inside text, and an expression
+  // must give one: otherwise the customer's email would have a blank in it. An
+  // empty value in the definition is the orchestrator's to fill, and an
+  // expression can give "" on purpose for a value that is optional. A path that
+  // can't be read, such as a malformed filter, is unresolved with its error.
+  async resolvePersonalisation(kase) {
+    const templateData = {};
+    const unresolved = [];
+
+    for (const [key, path] of Object.entries(this.personalisation ?? {})) {
+      try {
+        const value = await resolveRootValue({ root: kase, path });
+
+        if (value === undefined || value === null) {
+          unresolved.push({ key, path });
+        } else {
+          templateData[key] = value;
+        }
+      } catch (error) {
+        unresolved.push({ key, path, error });
+      }
+    }
+
+    return { templateData, unresolved };
+  }
+
+  static createMock(props = {}) {
+    return new WorkflowComms({
+      code: "AGREEMENT_OFFERED",
+      name: "Agreement offer email",
+      notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+      recipient: "sbi",
+      crn: "$.payload.identifiers.crn",
+      sbi: "$.payload.identifiers.sbi",
+      ...props,
+    });
   }
 
   static fromDefinition(definition) {
@@ -95,16 +144,20 @@ export class WorkflowComms {
 
 WorkflowComms.validationSchema = Joi.object({
   code: Joi.string().required(),
+  name: Joi.string().optional(),
   notifyTemplateId: Joi.string().required(),
   recipient: Joi.string().required(),
   crn: Joi.string().required(),
   sbi: Joi.string().required(),
-  personalisation: Joi.object().pattern(Joi.string(), Joi.string()).optional(),
+  personalisation: Joi.object()
+    .pattern(Joi.string(), Joi.string().allow(""))
+    .optional(),
   emailReplyToId: Joi.string().optional(),
 }).label("WorkflowComms");
 
 WorkflowComms.definitionSchema = Joi.object({
   code: Code.required(),
+  name: Joi.string().required(),
   notifyTemplateId: NotifyId.required(),
   // Who the grants comms orchestrator sends to: the business, the customer or
   // both. The values come from the publisher package, so this rule matches the

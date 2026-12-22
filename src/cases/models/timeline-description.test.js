@@ -7,6 +7,7 @@ import { Position } from "./position.js";
 import { formatTimelineItemDescription } from "./timeline-description.js";
 import { TimelineEvent, toTimelineEvent } from "./timeline-event.js";
 import { Workflow } from "./workflow.js";
+import { WorkflowComms } from "./workflow-comms.js";
 
 const {
   TASK_COMPLETED,
@@ -137,6 +138,24 @@ describe("historical timeline descriptions", () => {
     expect(formatTimelineItemDescription(restored, undefined)).toBe(
       "Task 'Original task' completed",
     );
+  });
+
+  it("shows an email request by the email's name once stored", () => {
+    const event = TimelineEvent.createEmailRequested({
+      comms: WorkflowComms.createMock(),
+      notificationId: "dc0d147b-c18e-4610-93e7-b4019a63ade8",
+      createdBy: "64c88faac1f56f71e1b89a33",
+    });
+    const document = JSON.parse(
+      JSON.stringify(new TimelineEventDocument(event)),
+    );
+
+    expect(
+      formatTimelineItemDescription(
+        toTimelineEvent(document, []),
+        Workflow.createMock(),
+      ),
+    ).toBe("Agreement offer email requested");
   });
 
   it("uses stored wording when an event has context but no registered formatter", () => {

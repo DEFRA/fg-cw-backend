@@ -15,6 +15,7 @@ import { WorkflowAction } from "./workflow-action.js";
 import { WorkflowStageStatus } from "./workflow-stage-status.js";
 import { WorkflowTransition } from "./workflow-transition.js";
 import { Workflow } from "./workflow.js";
+import { WorkflowComms } from "./workflow-comms.js";
 
 describe("Case", () => {
   const validUserId = new ObjectId().toHexString();
@@ -290,6 +291,29 @@ describe("Case", () => {
       expect(caseInstance.timeline[0].comment).toBe(comment);
       expect(caseInstance.comments).toHaveLength(1);
       expect(caseInstance.comments[0]).toBe(comment);
+    });
+  });
+
+  describe("addEmailRequestedTimelineEvent", () => {
+    it("adds an email requested timeline event", () => {
+      const caseInstance = createTestCase();
+
+      caseInstance.addEmailRequestedTimelineEvent({
+        comms: WorkflowComms.createMock(),
+        notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        createdBy: validUserId,
+      });
+
+      expect(caseInstance.timeline).toHaveLength(1);
+      expect(caseInstance.timeline[0]).toMatchObject({
+        eventType: EventEnums.eventTypes.EMAIL_REQUESTED,
+        description: "Agreement offer email requested",
+        data: {
+          commsCode: "AGREEMENT_OFFERED",
+          notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        },
+        createdBy: validUserId,
+      });
     });
   });
 
