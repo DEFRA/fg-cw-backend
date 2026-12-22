@@ -9,6 +9,7 @@ import {
   isJSONataExpression,
   isRootRef,
   isRowRef,
+  resolveRootValue,
 } from "../../common/resolve-json.js";
 import { validateProps } from "../../common/validation.js";
 import { Code } from "../schemas/task.schema.js";
@@ -48,6 +49,9 @@ const messages = {
     '{{#label}} cannot refer to a row ("@."): comms are resolved against the case',
 };
 
+const isMissing = (path, value) =>
+  value === undefined || value === null || (isRootRef(path) && value === "");
+
 const CasePath = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: false }))
   .messages(messages);
@@ -84,6 +88,28 @@ export class WorkflowComms {
     this.sbi = value.sbi;
     this.personalisation = value.personalisation;
     this.emailReplyToId = value.emailReplyToId;
+  }
+
+  // The values for the template's placeholders, read from the case. A path
+  // must find a value that isn't empty, and an expression must give one:
+  // otherwise the customer's email would have a blank in it. An empty value in
+  // the definition is the orchestrator's to fill, and an expression can give ""
+  // on purpose for a value that is optional.
+  async resolvePersonalisation(kase) {
+    const templateData = {};
+    const missing = [];
+
+    for (const [key, path] of Object.entries(this.personalisation ?? {})) {
+      const value = await resolveRootValue({ root: kase, path });
+
+      if (isMissing(path, value)) {
+        missing.push({ key, path });
+      } else {
+        templateData[key] = value;
+      }
+    }
+
+    return { templateData, missing };
   }
 
   static fromDefinition(definition) {

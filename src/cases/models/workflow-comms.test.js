@@ -245,4 +245,66 @@ describe("WorkflowComms", () => {
       },
     );
   });
+
+  describe("resolvePersonalisation", () => {
+    const kase = {
+      caseRef: "CASE-REF-001",
+      workflowCode: "pigs-might-fly",
+      payload: { answers: { blank: "", empty: null } },
+    };
+
+    const resolve = (personalisation) =>
+      new WorkflowComms(definition({ personalisation })).resolvePersonalisation(
+        kase,
+      );
+
+    it("reads paths and expressions from the case and keeps text and placeholders as they are", async () => {
+      expect(
+        await resolve({
+          personName: "",
+          caseReference: "$.caseRef",
+          grantType: "Pigs Might Fly",
+          schemeCode: "jsonata:$uppercase(workflowCode)",
+          optional: 'jsonata:payload.answers.name ? payload.answers.name : ""',
+        }),
+      ).toEqual({
+        templateData: {
+          personName: "",
+          caseReference: "CASE-REF-001",
+          grantType: "Pigs Might Fly",
+          schemeCode: "PIGS-MIGHT-FLY",
+          optional: "",
+        },
+        missing: [],
+      });
+    });
+
+    it("lists each value the case doesn't have, with its path", async () => {
+      expect(
+        await resolve({
+          caseReference: "$.caseRef",
+          businessName: "$.payload.answers.name",
+          blank: "$.payload.answers.blank",
+          empty: "$.payload.answers.empty",
+          scheme: "jsonata:payload.answers.scheme",
+        }),
+      ).toEqual({
+        templateData: { caseReference: "CASE-REF-001" },
+        missing: [
+          { key: "businessName", path: "$.payload.answers.name" },
+          { key: "blank", path: "$.payload.answers.blank" },
+          { key: "empty", path: "$.payload.answers.empty" },
+          { key: "scheme", path: "jsonata:payload.answers.scheme" },
+        ],
+      });
+    });
+
+    it("gives no template data when there is no personalisation", async () => {
+      expect(
+        await new WorkflowComms(
+          definition({ personalisation: undefined }),
+        ).resolvePersonalisation(kase),
+      ).toEqual({ templateData: {}, missing: [] });
+    });
+  });
 });

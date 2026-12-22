@@ -162,6 +162,63 @@ describe("buildCommsRequests", () => {
     },
   );
 
+  it("rejects personalisation the case doesn't have as a 422 naming each value", async () => {
+    await expect(
+      buildCommsRequests({
+        workflow: workflowWith(
+          comms("AGREEMENT_OFFERED", {
+            personalisation: {
+              caseReference: "$.caseRef",
+              businessName: "$.payload.answers.business.name",
+              scheme: "jsonata:payload.answers.scheme",
+            },
+          }),
+        ),
+        kase: caseWith(identifiers),
+        sendComms: ["AGREEMENT_OFFERED"],
+      }),
+    ).rejects.toMatchObject({
+      message:
+        'Cannot send "AGREEMENT_OFFERED email": "templateData.businessName" could not be found on the case, "templateData.scheme" could not be found on the case',
+      output: { statusCode: 422 },
+    });
+  });
+
+  it("reports missing personalisation alongside a missing CRN", async () => {
+    await expect(
+      buildCommsRequests({
+        workflow: workflowWith(
+          comms("AGREEMENT_OFFERED", {
+            personalisation: {
+              businessName: "$.payload.answers.business.name",
+            },
+          }),
+        ),
+        kase: caseWith({ sbi: "900000001" }),
+        sendComms: ["AGREEMENT_OFFERED"],
+      }),
+    ).rejects.toThrow(
+      'Cannot send "AGREEMENT_OFFERED email": "eventData.crn" is not allowed to be empty, "templateData.businessName" could not be found on the case',
+    );
+  });
+
+  it("sends an empty value an expression gives on purpose", async () => {
+    const [{ request }] = await buildCommsRequests({
+      workflow: workflowWith(
+        comms("AGREEMENT_OFFERED", {
+          personalisation: {
+            businessName:
+              'jsonata:payload.answers.business.name ? payload.answers.business.name : ""',
+          },
+        }),
+      ),
+      kase: caseWith(identifiers),
+      sendComms: ["AGREEMENT_OFFERED"],
+    });
+
+    expect(request.eventData.templateData).toEqual({ businessName: "" });
+  });
+
   it("names the comms by its code when a stored workflow gives it no name", async () => {
     await expect(
       buildCommsRequests({

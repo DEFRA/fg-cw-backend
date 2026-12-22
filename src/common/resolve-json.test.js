@@ -6,6 +6,7 @@ import {
   populateUrlTemplate,
   resolveCaseRef,
   resolveJSONPath,
+  resolveRootValue,
 } from "./resolve-json.js";
 
 vi.mock("./config.js", () => ({
@@ -1093,6 +1094,37 @@ describe("resolveJSONPath", () => {
         false,
       );
     });
+  });
+});
+
+describe("resolveRootValue", () => {
+  const root = {
+    caseRef: "CASE-REF-001",
+    payload: { answers: { blank: "", acres: 0 } },
+  };
+
+  it.each([
+    ["a path", "$.caseRef", "CASE-REF-001"],
+    ["a path to an empty value", "$.payload.answers.blank", ""],
+    ["a path to zero", "$.payload.answers.acres", 0],
+    ["a JSONata expression", "jsonata:$lowercase(caseRef)", "case-ref-001"],
+    [
+      "a JSONata default",
+      'jsonata:payload.answers.name ? payload.answers.name : ""',
+      "",
+    ],
+    ["plain text", "Pigs Might Fly", "Pigs Might Fly"],
+    ["an empty value", "", ""],
+  ])("resolves %s", async (_, path, expected) => {
+    expect(await resolveRootValue({ root, path })).toBe(expected);
+  });
+
+  it.each([
+    ["a path", "$.payload.answers.name"],
+    ["a JSONata expression", "jsonata:payload.answers.name"],
+    ["a JSONata expression that fails", "jsonata:$number(caseRef)"],
+  ])("gives undefined when %s finds nothing", async (_, path) => {
+    expect(await resolveRootValue({ root, path })).toBeUndefined();
   });
 });
 

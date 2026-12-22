@@ -576,6 +576,37 @@ describe("PATCH /cases/{caseId}/stage/outcome", () => {
       expect(await notifications.countDocuments()).toBe(0);
     });
 
+    it("writes nothing when the case lacks a value the email needs", async () => {
+      await client.db().collection("workflows").deleteMany({});
+      await createWorkflow({}, (workflow) => {
+        withAgreementEmail(workflow);
+        const [email] = workflow.comms;
+        workflow.comms = [
+          new WorkflowComms({
+            ...email,
+            personalisation: {
+              ...email.personalisation,
+              businessName: "$.payload.answers.applicant.business.name",
+            },
+          }),
+        ];
+      });
+      const kase = await readyToApprove();
+
+      const error = await approve(kase._id).catch((e) => e);
+
+      expect(error.message).toBe("Response Error: 422 Unprocessable Entity");
+      expect(bodyOf(error).message).toBe(
+        'Cannot send "Agreement offer email": "templateData.businessName" could not be found on the case',
+      );
+      expect((await findCaseById(kase._id)).position.stageCode).toBe(
+        "APPLICATION_RECEIPT",
+      );
+      expect(await outboxRows("CaseStatusUpdated")).toEqual([]);
+      expect(await outboxRows("CommsRequest")).toEqual([]);
+      expect(await notifications.countDocuments()).toBe(0);
+    });
+
     it("republishes the same request, with the same correlation id, when redriven", async () => {
       const kase = await readyToApprove();
       await approve(kase._id);

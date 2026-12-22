@@ -20,6 +20,20 @@ export const resolveJSONPath = async ({ root, path, row }) => {
   return path;
 };
 
+// Resolves one value against the root: a path, a JSONata expression or plain
+// text. Unlike resolveJSONPath, a path or expression that finds nothing gives
+// undefined, so the caller can tell a missing value from an empty one.
+export const resolveRootValue = async ({ root, path }) => {
+  if (isJSONataExpression(path)) {
+    return evaluateJSONata({ root, path });
+  }
+  if (isSingleRef(path)) {
+    const [value] = evalPath({ root, path });
+    return value;
+  }
+  return resolveJSONPath({ root, path });
+};
+
 const resolveJSONString = async ({ path, root, row }) => {
   if (isLiteralRef(path)) {
     return path.slice(1);
