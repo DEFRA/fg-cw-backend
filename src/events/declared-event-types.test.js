@@ -19,6 +19,7 @@ describe("declared event types", () => {
     expect(eventTypeNames(OUTBOX)).toEqual([
       "Audit",
       "CaseStatusUpdated",
+      "CommsRequest",
       "Unrecognised",
     ]);
   });

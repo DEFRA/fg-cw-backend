@@ -40,7 +40,9 @@ describe("every insert into the outbox", () => {
     });
     const workflow = Workflow.createMock();
     workflow.validateStageActionComment = vi.fn();
-    workflow.getNextPosition = vi.fn().mockReturnValue(kase.position);
+    workflow.getTransition = vi
+      .fn()
+      .mockReturnValue({ targetPosition: kase.position });
     kase.updateStageOutcome = vi.fn();
     const session = {};
     withTransaction.mockImplementation((callback) => callback(session));

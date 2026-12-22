@@ -7,6 +7,7 @@ import { findEventType } from "../../events/event-types.js";
 import { WorkflowComms } from "../models/workflow-comms.js";
 import {
   CommsRequestEvent,
+  InvalidCommsRequestError,
   commsRequest,
   createCommsRequestOutbox,
 } from "./comms-request.event.js";
@@ -184,6 +185,15 @@ describe("CommsRequestEvent", () => {
   ])("refuses to build a request with %s", (_, overrides, reason) => {
     expect(() => new CommsRequestEvent(inputs(overrides))).toThrow(
       `Invalid comms request "DRAFT_AGREEMENT_READY": ${reason}`,
+    );
+  });
+
+  it("keeps the reasons apart from the message", () => {
+    const build = () => new CommsRequestEvent(inputs({ crn: undefined }));
+
+    expect(build).toThrow(InvalidCommsRequestError);
+    expect(build).toThrow(
+      expect.objectContaining({ reasons: ['"eventData.crn" is required'] }),
     );
   });
 

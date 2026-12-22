@@ -10,6 +10,7 @@ describe("eventType Schema", () => {
       "TASK_COMPLETED",
       "STAGE_COMPLETED",
       "NOTE_ADDED",
+      "EMAIL_REQUESTED",
     ].forEach((t) =>
       expect(timelineEventTypeSchema.validate(t).error).toBeUndefined(),
     );

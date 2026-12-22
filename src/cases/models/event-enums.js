@@ -10,6 +10,7 @@ export const EventEnums = {
     CASE_STATUS_CHANGED: "CASE_STATUS_CHANGED",
     NOTE_ADDED: "NOTE_ADDED",
     EXTERNAL_ACTION_TRIGGERED: "EXTERNAL_ACTION_TRIGGERED",
+    EMAIL_REQUESTED: "EMAIL_REQUESTED",
   },
   eventDescriptions: {
     CASE_CREATED: "Case received",
@@ -22,6 +23,7 @@ export const EventEnums = {
     CASE_STATUS_CHANGED: "Case status changed",
     NOTE_ADDED: "General note added",
     EXTERNAL_ACTION_TRIGGERED: "External action triggered",
+    EMAIL_REQUESTED: "Email requested",
   },
   noteDescriptions: {
     NOTE_ADDED: "General",

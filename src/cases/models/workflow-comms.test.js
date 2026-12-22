@@ -3,6 +3,7 @@ import { WorkflowComms } from "./workflow-comms.js";
 
 const definition = (overrides = {}) => ({
   code: "DRAFT_AGREEMENT_READY",
+  name: "Draft Agreement Ready",
   notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
   recipient: "both",
   crn: "$.payload.identifiers.crn",
@@ -38,6 +39,14 @@ describe("WorkflowComms", () => {
 
       expect(comms.personalisation).toBeUndefined();
       expect(comms.emailReplyToId).toBeUndefined();
+    });
+
+    it("accepts an empty personalisation value for the orchestrator to fill", () => {
+      const comms = WorkflowComms.fromDefinition(
+        definition({ personalisation: { personName: "" } }),
+      );
+
+      expect(comms.personalisation).toEqual({ personName: "" });
     });
 
     it("accepts fixed text and paths as personalisation", () => {
@@ -77,6 +86,8 @@ describe("WorkflowComms", () => {
     });
 
     it.each([
+      ["no name", { name: undefined }, '"name" is required'],
+      ["an empty name", { name: "" }, '"name" is not allowed to be empty'],
       [
         "no template id",
         { notifyTemplateId: undefined },
@@ -220,6 +231,11 @@ describe("WorkflowComms", () => {
       ["a recipient that is a path", { recipient: "$.payload.email" }],
       ["an empty path", { crn: "$." }],
       ["a lower case code", { code: "draft-agreement-ready" }],
+      ["no name", { name: undefined }],
+      [
+        "an empty personalisation value",
+        { personalisation: { personName: "" } },
+      ],
     ])(
       "loads stored comms with %s, which publishing would now reject",
       (_, overrides) => {
@@ -228,5 +244,99 @@ describe("WorkflowComms", () => {
         );
       },
     );
+  });
+
+  describe("displayName", () => {
+    it("is the comms name", () => {
+      expect(WorkflowComms.createMock().displayName).toBe(
+        "Agreement offer email",
+      );
+    });
+
+    it("is the code when a stored workflow gives the comms no name", () => {
+      expect(WorkflowComms.createMock({ name: undefined }).displayName).toBe(
+        "AGREEMENT_OFFERED",
+      );
+    });
+  });
+
+  describe("resolvePersonalisation", () => {
+    const kase = {
+      caseRef: "CASE-REF-001",
+      workflowCode: "pigs-might-fly",
+      payload: { answers: { blank: "", empty: null } },
+    };
+
+    const resolve = (personalisation) =>
+      WorkflowComms.createMock({ personalisation }).resolvePersonalisation(
+        kase,
+      );
+
+    it("reads paths and expressions from the case and keeps text and placeholders as they are", async () => {
+      expect(
+        await resolve({
+          personName: "",
+          caseReference: "$.caseRef",
+          greeting: "Case $.caseRef received",
+          grantType: "Pigs Might Fly",
+          schemeCode: "jsonata:$uppercase(workflowCode)",
+          optional: 'jsonata:payload.answers.name ? payload.answers.name : ""',
+        }),
+      ).toEqual({
+        templateData: {
+          personName: "",
+          caseReference: "CASE-REF-001",
+          greeting: "Case CASE-REF-001 received",
+          grantType: "Pigs Might Fly",
+          schemeCode: "PIGS-MIGHT-FLY",
+          optional: "",
+        },
+        unresolved: [],
+      });
+    });
+
+    it("lists each value the case doesn't have, with its path", async () => {
+      expect(
+        await resolve({
+          caseReference: "$.caseRef",
+          businessName: "$.payload.answers.name",
+          blank: "$.payload.answers.blank",
+          empty: "$.payload.answers.empty",
+          scheme: "jsonata:payload.answers.scheme",
+          greeting: "Dear $.payload.answers.name",
+        }),
+      ).toEqual({
+        templateData: { caseReference: "CASE-REF-001" },
+        unresolved: [
+          { key: "businessName", path: "$.payload.answers.name" },
+          { key: "blank", path: "$.payload.answers.blank" },
+          { key: "empty", path: "$.payload.answers.empty" },
+          { key: "scheme", path: "jsonata:payload.answers.scheme" },
+          { key: "greeting", path: "Dear $.payload.answers.name" },
+        ],
+      });
+    });
+
+    it.each([
+      ["a row path", "@.name"],
+      ["a malformed filter", "$.payload[?(@.x==)]"],
+    ])("lists %s that can't be read, with its error", async (_, path) => {
+      const { templateData, unresolved } = await resolve({
+        caseReference: "$.caseRef",
+        broken: path,
+      });
+
+      expect(templateData).toEqual({ caseReference: "CASE-REF-001" });
+      expect(unresolved).toEqual([
+        { key: "broken", path, error: expect.any(Error) },
+      ]);
+    });
+
+    it("gives no template data when there is no personalisation", async () => {
+      expect(await resolve(undefined)).toEqual({
+        templateData: {},
+        unresolved: [],
+      });
+    });
   });
 });
