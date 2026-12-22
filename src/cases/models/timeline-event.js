@@ -173,13 +173,12 @@ export class TimelineEvent {
   }
 
   // The caseworker reads which email was asked for, such as "Agreement offer
-  // email requested". A stored workflow may give its comms no name, so the
-  // code stands in for it.
+  // email requested".
   static createEmailRequested({ comms, notificationId, createdBy }) {
     return TimelineEvent.create({
       eventType: EventEnums.eventTypes.EMAIL_REQUESTED,
       data: { commsCode: comms.code, notificationId },
-      description: `${comms.name ?? comms.code} requested`,
+      description: `${comms.displayName} requested`,
       createdBy,
     });
   }

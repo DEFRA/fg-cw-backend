@@ -246,6 +246,20 @@ describe("WorkflowComms", () => {
     );
   });
 
+  describe("displayName", () => {
+    it("is the comms name", () => {
+      expect(WorkflowComms.createMock().displayName).toBe(
+        "Agreement offer email",
+      );
+    });
+
+    it("is the code when a stored workflow gives the comms no name", () => {
+      expect(WorkflowComms.createMock({ name: undefined }).displayName).toBe(
+        "AGREEMENT_OFFERED",
+      );
+    });
+  });
+
   describe("resolvePersonalisation", () => {
     const kase = {
       caseRef: "CASE-REF-001",
@@ -254,7 +268,7 @@ describe("WorkflowComms", () => {
     };
 
     const resolve = (personalisation) =>
-      new WorkflowComms(definition({ personalisation })).resolvePersonalisation(
+      WorkflowComms.createMock({ personalisation }).resolvePersonalisation(
         kase,
       );
 
@@ -263,6 +277,7 @@ describe("WorkflowComms", () => {
         await resolve({
           personName: "",
           caseReference: "$.caseRef",
+          greeting: "Case $.caseRef received",
           grantType: "Pigs Might Fly",
           schemeCode: "jsonata:$uppercase(workflowCode)",
           optional: 'jsonata:payload.answers.name ? payload.answers.name : ""',
@@ -271,11 +286,12 @@ describe("WorkflowComms", () => {
         templateData: {
           personName: "",
           caseReference: "CASE-REF-001",
+          greeting: "Case CASE-REF-001 received",
           grantType: "Pigs Might Fly",
           schemeCode: "PIGS-MIGHT-FLY",
           optional: "",
         },
-        missing: [],
+        unresolved: [],
       });
     });
 
@@ -287,24 +303,40 @@ describe("WorkflowComms", () => {
           blank: "$.payload.answers.blank",
           empty: "$.payload.answers.empty",
           scheme: "jsonata:payload.answers.scheme",
+          greeting: "Dear $.payload.answers.name",
         }),
       ).toEqual({
         templateData: { caseReference: "CASE-REF-001" },
-        missing: [
+        unresolved: [
           { key: "businessName", path: "$.payload.answers.name" },
           { key: "blank", path: "$.payload.answers.blank" },
           { key: "empty", path: "$.payload.answers.empty" },
           { key: "scheme", path: "jsonata:payload.answers.scheme" },
+          { key: "greeting", path: "Dear $.payload.answers.name" },
         ],
       });
     });
 
+    it.each([
+      ["a row path", "@.name"],
+      ["a malformed filter", "$.payload[?(@.x==)]"],
+    ])("lists %s that can't be read, with its error", async (_, path) => {
+      const { templateData, unresolved } = await resolve({
+        caseReference: "$.caseRef",
+        broken: path,
+      });
+
+      expect(templateData).toEqual({ caseReference: "CASE-REF-001" });
+      expect(unresolved).toEqual([
+        { key: "broken", path, error: expect.any(Error) },
+      ]);
+    });
+
     it("gives no template data when there is no personalisation", async () => {
-      expect(
-        await new WorkflowComms(
-          definition({ personalisation: undefined }),
-        ).resolvePersonalisation(kase),
-      ).toEqual({ templateData: {}, missing: [] });
+      expect(await resolve(undefined)).toEqual({
+        templateData: {},
+        unresolved: [],
+      });
     });
   });
 });

@@ -1105,8 +1105,13 @@ describe("resolveRootValue", () => {
 
   it.each([
     ["a path", "$.caseRef", "CASE-REF-001"],
-    ["a path to an empty value", "$.payload.answers.blank", ""],
     ["a path to zero", "$.payload.answers.acres", 0],
+    [
+      "text with a path in it",
+      "Case $.caseRef received",
+      "Case CASE-REF-001 received",
+    ],
+    ["text with an affixed path", "($.caseRef)", "(CASE-REF-001)"],
     ["a JSONata expression", "jsonata:$lowercase(caseRef)", "case-ref-001"],
     [
       "a JSONata default",
@@ -1120,11 +1125,24 @@ describe("resolveRootValue", () => {
   });
 
   it.each([
-    ["a path", "$.payload.answers.name"],
-    ["a JSONata expression", "jsonata:payload.answers.name"],
+    ["a path that finds nothing", "$.payload.answers.name"],
+    ["a path to an empty value", "$.payload.answers.blank"],
+    ["text with a path that finds nothing", "Dear $.payload.answers.name"],
+    [
+      "text with an affixed path that finds nothing",
+      "($.payload.answers.name)",
+    ],
+    ["text with a path to an empty value", "Dear $.payload.answers.blank"],
+    ["a JSONata expression that finds nothing", "jsonata:payload.answers.name"],
     ["a JSONata expression that fails", "jsonata:$number(caseRef)"],
-  ])("gives undefined when %s finds nothing", async (_, path) => {
+  ])("gives undefined for %s", async (_, path) => {
     expect(await resolveRootValue({ root, path })).toBeUndefined();
+  });
+
+  it("throws for a path that can't be evaluated", async () => {
+    await expect(
+      resolveRootValue({ root, path: "$.payload[?(@.x==)]" }),
+    ).rejects.toThrow();
   });
 });
 

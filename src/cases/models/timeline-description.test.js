@@ -7,6 +7,7 @@ import { Position } from "./position.js";
 import { formatTimelineItemDescription } from "./timeline-description.js";
 import { TimelineEvent, toTimelineEvent } from "./timeline-event.js";
 import { Workflow } from "./workflow.js";
+import { WorkflowComms } from "./workflow-comms.js";
 
 const {
   TASK_COMPLETED,
@@ -141,7 +142,7 @@ describe("historical timeline descriptions", () => {
 
   it("shows an email request by the email's name once stored", () => {
     const event = TimelineEvent.createEmailRequested({
-      comms: { code: "AGREEMENT_OFFERED", name: "Agreement offer email" },
+      comms: WorkflowComms.createMock(),
       notificationId: "dc0d147b-c18e-4610-93e7-b4019a63ade8",
       createdBy: "64c88faac1f56f71e1b89a33",
     });

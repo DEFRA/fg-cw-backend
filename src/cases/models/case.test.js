@@ -15,6 +15,7 @@ import { WorkflowAction } from "./workflow-action.js";
 import { WorkflowStageStatus } from "./workflow-stage-status.js";
 import { WorkflowTransition } from "./workflow-transition.js";
 import { Workflow } from "./workflow.js";
+import { WorkflowComms } from "./workflow-comms.js";
 
 describe("Case", () => {
   const validUserId = new ObjectId().toHexString();
@@ -298,7 +299,7 @@ describe("Case", () => {
       const caseInstance = createTestCase();
 
       caseInstance.addEmailRequestedTimelineEvent({
-        comms: { code: "AGREEMENT_OFFERED", name: "Agreement offer email" },
+        comms: WorkflowComms.createMock(),
         notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
         createdBy: validUserId,
       });

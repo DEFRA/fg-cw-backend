@@ -49,9 +49,6 @@ const messages = {
     '{{#label}} cannot refer to a row ("@."): comms are resolved against the case',
 };
 
-const isMissing = (path, value) =>
-  value === undefined || value === null || (isRootRef(path) && value === "");
-
 const CasePath = Joi.string()
   .custom((value, helpers) => checkPath(value, helpers, { allowText: false }))
   .messages(messages);
@@ -90,26 +87,48 @@ export class WorkflowComms {
     this.emailReplyToId = value.emailReplyToId;
   }
 
-  // The values for the template's placeholders, read from the case. A path
-  // must find a value that isn't empty, and an expression must give one:
-  // otherwise the customer's email would have a blank in it. An empty value in
-  // the definition is the orchestrator's to fill, and an expression can give ""
-  // on purpose for a value that is optional.
+  // Stored workflows may predate comms names, so the code stands in for one.
+  get displayName() {
+    return this.name ?? this.code;
+  }
+
+  // The values for the template's placeholders, read from the case. Every path
+  // must find a value that isn't empty, alone or inside text, and an expression
+  // must give one: otherwise the customer's email would have a blank in it. An
+  // empty value in the definition is the orchestrator's to fill, and an
+  // expression can give "" on purpose for a value that is optional. A path that
+  // can't be read, such as a malformed filter, is unresolved with its error.
   async resolvePersonalisation(kase) {
     const templateData = {};
-    const missing = [];
+    const unresolved = [];
 
     for (const [key, path] of Object.entries(this.personalisation ?? {})) {
-      const value = await resolveRootValue({ root: kase, path });
+      try {
+        const value = await resolveRootValue({ root: kase, path });
 
-      if (isMissing(path, value)) {
-        missing.push({ key, path });
-      } else {
-        templateData[key] = value;
+        if (value === undefined || value === null) {
+          unresolved.push({ key, path });
+        } else {
+          templateData[key] = value;
+        }
+      } catch (error) {
+        unresolved.push({ key, path, error });
       }
     }
 
-    return { templateData, missing };
+    return { templateData, unresolved };
+  }
+
+  static createMock(props = {}) {
+    return new WorkflowComms({
+      code: "AGREEMENT_OFFERED",
+      name: "Agreement offer email",
+      notifyTemplateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+      recipient: "sbi",
+      crn: "$.payload.identifiers.crn",
+      sbi: "$.payload.identifiers.sbi",
+      ...props,
+    });
   }
 
   static fromDefinition(definition) {

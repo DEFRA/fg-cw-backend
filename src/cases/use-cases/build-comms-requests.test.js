@@ -202,6 +202,48 @@ describe("buildCommsRequests", () => {
     );
   });
 
+  it("rejects text whose path finds nothing on the case", async () => {
+    await expect(
+      buildCommsRequests({
+        workflow: workflowWith(
+          comms("AGREEMENT_OFFERED", {
+            personalisation: { greeting: "Dear $.payload.answers.name" },
+          }),
+        ),
+        kase: caseWith(identifiers),
+        sendComms: ["AGREEMENT_OFFERED"],
+      }),
+    ).rejects.toMatchObject({
+      message:
+        'Cannot send "AGREEMENT_OFFERED email": "templateData.greeting" could not be found on the case',
+      output: { statusCode: 422 },
+    });
+  });
+
+  it.each([
+    ["CRN", { crn: "@.name" }, "eventData.crn"],
+    ["SBI", { sbi: "$.payload[?(@.x==)]" }, "eventData.sbi"],
+    [
+      "personalisation",
+      { personalisation: { businessName: "$.payload[?(@.x==)]" } },
+      "templateData.businessName",
+    ],
+  ])(
+    "rejects a %s path that can't be read as a 422, not a 500",
+    async (_, overrides, field) => {
+      await expect(
+        buildCommsRequests({
+          workflow: workflowWith(comms("AGREEMENT_OFFERED", overrides)),
+          kase: caseWith(identifiers),
+          sendComms: ["AGREEMENT_OFFERED"],
+        }),
+      ).rejects.toMatchObject({
+        message: `Cannot send "AGREEMENT_OFFERED email": "${field}" could not be read from the case`,
+        output: { statusCode: 422 },
+      });
+    },
+  );
+
   it("sends an empty value an expression gives on purpose", async () => {
     const [{ request }] = await buildCommsRequests({
       workflow: workflowWith(

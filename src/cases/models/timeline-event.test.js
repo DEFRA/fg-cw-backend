@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EventEnums } from "./event-enums.js";
 import { Workflow } from "./workflow.js";
 import { assertIsTimelineEvent, TimelineEvent } from "./timeline-event.js";
+import { WorkflowComms } from "./workflow-comms.js";
 
 const createdBy = "9ce498ee43bb4bfe8ed31eae";
 const assignedTo = "9ce498ee43bb4bfe8ed31ebb";
@@ -351,7 +352,7 @@ describe("TimelineEvent", () => {
   describe("createEmailRequested", () => {
     it("names the email the caseworker's action requested", () => {
       const timelineEvent = TimelineEvent.createEmailRequested({
-        comms: { code: "AGREEMENT_OFFERED", name: "Agreement offer email" },
+        comms: WorkflowComms.createMock(),
         notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
         createdBy: "64c88faac1f56f71e1b89a33",
       });
@@ -370,7 +371,7 @@ describe("TimelineEvent", () => {
 
     it("uses the comms code when a stored workflow gives it no name", () => {
       const timelineEvent = TimelineEvent.createEmailRequested({
-        comms: { code: "AGREEMENT_OFFERED" },
+        comms: WorkflowComms.createMock({ name: undefined }),
         notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
         createdBy: "64c88faac1f56f71e1b89a33",
       });
