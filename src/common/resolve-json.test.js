@@ -566,24 +566,6 @@ describe("resolveJSONPath", () => {
       expect(result.columns).toEqual([]);
       expect(result.sections[0].rows).toEqual([{ label: "Grant", values: [] }]);
     });
-
-    it("gives empty column headings when it has no columnHeading", async () => {
-      const path = table([
-        {
-          title: "Costs",
-          rows: [{ label: "Grant", text: "@.payload.answers.grant" }],
-        },
-      ]);
-      delete path.columnHeading;
-
-      const result = await resolveJSONPath({ root, path });
-
-      expect(result.columns).toEqual([
-        { text: "" },
-        { text: "" },
-        { text: "" },
-      ]);
-    });
   });
 
   describe("accordion section resolution", () => {

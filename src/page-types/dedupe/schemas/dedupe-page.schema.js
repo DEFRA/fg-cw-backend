@@ -42,7 +42,7 @@ const comparisonTableSchema = Joi.object({
   component: Joi.string().valid(COMPARISON_TABLE).required(),
   caption: Joi.string(),
   columnsRef: Joi.string().required(),
-  columnHeading: Joi.string(),
+  columnHeading: Joi.string().required(),
   emptyValue: Joi.string(),
   sections: Joi.array().items(comparisonSectionSchema).min(1).required(),
 }).unknown();

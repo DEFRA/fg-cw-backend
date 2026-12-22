@@ -188,14 +188,14 @@ Use `comparison-table` in a dedupe page's `compare.content` to show the answers 
 
 - `component`: must be `"comparison-table"`
 - `columnsRef`: the items to give a column each, such as `"$.cases[*]"` on the Compare page, where the cases are in the group page's order
-- `columnHeading`: optional, each column's heading, read against its item, for example `"Case @.caseRef"`
+- `columnHeading`: required, each column's heading, read against its item, for example `"Case @.caseRef"`
 - `caption`: optional, the table's caption, hidden but read out by screen readers
 - `emptyValue`: optional, what a cell with no answer shows, for example `"Not asked"`
 - `sections`: at least one, each with:
   - `title`: the section heading
   - `rows`: at least one, each with a `label`, a `text` read against each column's item in turn (`@.` is the item), and an optional `format`
 
-A `comparison-table` with no `columnsRef` or `sections`, a section with no `title` or `rows`, or a row with no `label` or `text` is rejected when the workflow is built.
+A `comparison-table` with no `columnsRef`, `columnHeading` or `sections`, a section with no `title` or `rows`, or a row with no `label` or `text` is rejected when the workflow is built.
 
 ### Behaviour
 
@@ -246,7 +246,20 @@ A `comparison-table` with no `columnsRef` or `sections`, a section with no `titl
 
 ### The link to the Compare page
 
-A dedupe page's group page gets `$.compareHref`, the address of the group's Compare page, only when the page has a `compare` block. Without one, every `group.header` item that refers to `$.compareHref`, together with anything inside it, is left out, so the link line needs no condition.
+A dedupe page's group page gets `$.compareHref`, the address of the group's Compare page, only when the page has a `compare` block. Wrap the link line in a `conditional` on it, so that the line is left out when there is no Compare page:
+
+```json
+{
+  "component": "conditional",
+  "condition": "$.compareHref",
+  "whenTrue": {
+    "component": "url",
+    "text": "Online (opens in a new tab)",
+    "href": "$.compareHref",
+    "target": "_blank"
+  }
+}
+```
 
 ## Formats
 

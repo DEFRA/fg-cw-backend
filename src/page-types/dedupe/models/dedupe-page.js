@@ -6,10 +6,6 @@ export const COMPARISON_TABLE = "comparison-table";
 
 const MIN_GROUP_SIZE = 2;
 
-const COMPARE_HREF_REF = /\$\.compareHref\b/;
-
-const linksToCompare = (item) => COMPARE_HREF_REF.test(JSON.stringify(item));
-
 const isBlank = (value) =>
   value === undefined || value === null || String(value).trim() === "";
 
@@ -66,16 +62,6 @@ export class DedupePage {
 
   get compare() {
     return this.configuration.compare;
-  }
-
-  // $.compareHref is only given when the page has a compare block, so without
-  // one the header items that link to the Compare page are left out whole.
-  get groupHeader() {
-    const { header } = this.group;
-
-    return this.compare
-      ? header
-      : header.filter((item) => !linksToCompare(item));
   }
 
   get groupKeyNames() {

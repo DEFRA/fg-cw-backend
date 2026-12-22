@@ -33,7 +33,15 @@ const applicationChecks = {
     group: {
       header: [
         { component: "heading", text: "Check SBI $.group.key.sbi" },
-        { component: "url", text: "Compare", href: "$.compareHref" },
+        {
+          component: "conditional",
+          condition: "$.compareHref",
+          whenTrue: {
+            component: "url",
+            text: "Compare",
+            href: "$.compareHref",
+          },
+        },
       ],
       assignedToLabel: "Assigned to",
       sort: [{ value: "@.payload.submittedAt", order: "ascending" }],

@@ -186,49 +186,6 @@ describe("DedupePage", () => {
     );
   });
 
-  describe("groupHeader", () => {
-    const heading = { component: "heading", text: "Check SBI $.group.key.sbi" };
-    const compareLine = {
-      component: "container",
-      items: [
-        { component: "text", text: "View full application details:" },
-        { component: "url", text: "Online", href: "$.compareHref" },
-      ],
-    };
-    const compare = { content: [{ component: "heading", text: "Compare" }] };
-    const groupPage = (configuration) =>
-      DedupePage.from("checks", {
-        title: "Checks",
-        configuration: {
-          scope: { phase: "PRE_AWARD", stage: "REVIEW" },
-          group: { header: [heading, compareLine] },
-          ...configuration,
-        },
-      });
-
-    it("gives the whole header when the page has a compare block", () => {
-      const withCompare = groupPage({ compare });
-
-      expect(withCompare.compare).toBe(compare);
-      expect(withCompare.groupHeader).toEqual([heading, compareLine]);
-    });
-
-    it("leaves out the items that link to the Compare page when it has none", () => {
-      const withoutCompare = groupPage();
-
-      expect(withoutCompare.compare).toBeUndefined();
-      expect(withoutCompare.groupHeader).toEqual([heading]);
-    });
-
-    it("keeps an item whose ref only starts with compareHref", () => {
-      const other = { component: "url", href: "$.compareHrefs" };
-
-      expect(
-        groupPage({ group: { header: [heading, other] } }).groupHeader,
-      ).toEqual([heading, other]);
-    });
-  });
-
   it("groups by every groupBy value together, encoding each in the group key", () => {
     const compound = page([
       { label: "SBI", value: "$case.payload.identifiers.sbi" },

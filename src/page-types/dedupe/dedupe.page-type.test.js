@@ -287,6 +287,11 @@ describe("dedupePageType", () => {
       `"${comparisonTable}.columnsRef" is required`,
     ],
     [
+      "no columnHeading",
+      (table) => delete table.columnHeading,
+      `"${comparisonTable}.columnHeading" is required`,
+    ],
+    [
       "no sections",
       (table) => delete table.sections,
       `"${comparisonTable}.sections" is required`,

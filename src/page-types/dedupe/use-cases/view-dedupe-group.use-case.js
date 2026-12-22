@@ -49,7 +49,7 @@ const viewDedupeGroup = async ({ user, caseType, pageId, groupKey }) => {
   assertGroupPage(page, caseType, pageId);
 
   const group = findDedupeGroup({ page, cases, groupKey });
-  const { assignedToLabel, sort, data, headings, columns } = page.group;
+  const { header, assignedToLabel, sort, data, headings, columns } = page.group;
 
   const contexts = sortBy(
     group.cases.map((kase) => toCaseContext(workflow, kase)),
@@ -67,7 +67,7 @@ const viewDedupeGroup = async ({ user, caseType, pageId, groupKey }) => {
       page: { id: page.pageId, title: page.title },
       header: await resolveJSONPath({
         root: createHeaderRoot({ caseType, page, group }),
-        path: page.groupHeader,
+        path: header,
       }),
       assignedToLabel,
       table: {

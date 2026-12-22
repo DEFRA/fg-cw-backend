@@ -214,11 +214,15 @@ describe("viewDedupeGroupUseCase", () => {
 
   describe("link to the Compare page", () => {
     const compareLine = {
-      component: "container",
-      items: [
-        { component: "text", text: "View full application details:" },
-        { component: "url", text: "Online", href: "$.compareHref" },
-      ],
+      component: "conditional",
+      condition: "$.compareHref",
+      whenTrue: {
+        component: "container",
+        items: [
+          { component: "text", text: "View full application details:" },
+          { component: "url", text: "Online", href: "$.compareHref" },
+        ],
+      },
     };
 
     const workflowWith = (compare) => {

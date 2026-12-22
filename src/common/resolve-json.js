@@ -245,7 +245,7 @@ const resolveComparisonSection = async ({ path, root, row, items }) => ({
 // One column per item of columnsRef. Each row's text is read against every
 // item in turn, so @. is the item.
 const resolveComparisonTable = async ({ path, root, row }) => {
-  const { columnsRef, columnHeading = "", sections, ...resolvable } = path;
+  const { columnsRef, columnHeading, sections, ...resolvable } = path;
   const items = await resolveDataRef({ root, path: columnsRef, row });
 
   const resolvedTable = await resolveJSONPath({
