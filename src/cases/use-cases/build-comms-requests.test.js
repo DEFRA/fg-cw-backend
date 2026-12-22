@@ -43,12 +43,16 @@ describe("buildCommsRequests", () => {
   });
 
   it("builds a request from the comms and the case's CRN and SBI", async () => {
-    const [request] = await buildCommsRequests({
-      workflow: workflowWith(comms("AGREEMENT_OFFERED")),
+    const workflow = workflowWith(comms("AGREEMENT_OFFERED"));
+
+    const [built] = await buildCommsRequests({
+      workflow,
       kase: caseWith(identifiers),
       sendComms: ["AGREEMENT_OFFERED"],
     });
+    const { request } = built;
 
+    expect(built.comms).toBe(workflow.findComms("AGREEMENT_OFFERED"));
     expect(request).toBeInstanceOf(CommsRequestEvent);
     expect(request.eventData).toMatchObject({
       caseReference: "CASE-REF-001",
@@ -72,17 +76,19 @@ describe("buildCommsRequests", () => {
       sendComms: ["CASEWORKER_NOTIFIED", "AGREEMENT_OFFERED"],
     });
 
-    expect(requests.map((request) => request.eventData.templateId)).toEqual([
-      "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
-      "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
-    ]);
-    expect(new Set(requests.map((request) => request.correlationId)).size).toBe(
-      2,
+    expect(requests.map(({ request }) => request.eventData.templateId)).toEqual(
+      [
+        "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+      ],
     );
+    expect(
+      new Set(requests.map(({ request }) => request.correlationId)).size,
+    ).toBe(2);
   });
 
   it("sends no template data when the comms has no personalisation", async () => {
-    const [request] = await buildCommsRequests({
+    const [{ request }] = await buildCommsRequests({
       workflow: workflowWith(comms("AGREEMENT_OFFERED")),
       kase: caseWith(identifiers),
       sendComms: ["AGREEMENT_OFFERED"],
@@ -92,7 +98,7 @@ describe("buildCommsRequests", () => {
   });
 
   it("sends the personalisation as template data, reading paths from the case", async () => {
-    const [request] = await buildCommsRequests({
+    const [{ request }] = await buildCommsRequests({
       workflow: workflowWith(
         comms("AGREEMENT_OFFERED", {
           personalisation: {
@@ -116,7 +122,7 @@ describe("buildCommsRequests", () => {
   });
 
   it("reads the CRN and SBI with a JSONata expression", async () => {
-    const [request] = await buildCommsRequests({
+    const [{ request }] = await buildCommsRequests({
       workflow: workflowWith(
         comms("AGREEMENT_OFFERED", {
           crn: "jsonata:$.payload.identifiers.crn",

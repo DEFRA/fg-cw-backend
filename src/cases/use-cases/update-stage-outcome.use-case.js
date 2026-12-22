@@ -13,8 +13,10 @@ import { outboxStamps } from "../../events/stamps.js";
 import { IdpRoles } from "../../users/models/idp-roles.js";
 import { CaseStatusUpdatedEvent } from "../events/case-status-updated.event.js";
 import { createCommsRequestOutbox } from "../events/comms-request.event.js";
+import { Notification } from "../models/notification.js";
 import { Outbox } from "../models/outbox.js";
 import { update } from "../repositories/case.repository.js";
+import { insertMany as insertNotifications } from "../repositories/notification.repository.js";
 import { insertMany } from "../repositories/outbox.repository.js";
 import { buildCommsRequests } from "./build-comms-requests.js";
 import { ensureCasePosition } from "./ensure-case-position.use-case.js";
@@ -65,6 +67,23 @@ const updateStageOutcome = async (command, session) => {
     ? []
     : await buildCommsRequests({ workflow, kase, sendComms });
 
+  const notifications = commsRequests.map(({ comms, request }) =>
+    Notification.forStageOutcome({
+      request,
+      comms,
+      actionCode,
+      createdBy: user.id,
+    }),
+  );
+
+  commsRequests.forEach(({ comms, request }) =>
+    kase.addEmailRequestedTimelineEvent({
+      comms,
+      notificationId: request.correlationId,
+      createdBy: user.id,
+    }),
+  );
+
   await update(kase, session);
 
   const caseStatusEvent = new CaseStatusUpdatedEvent({
@@ -85,10 +104,12 @@ const updateStageOutcome = async (command, session) => {
         segregationRef,
         ...outboxStamps(caseStatusEvent, { segregationRef }),
       }),
-      ...commsRequests.map(createCommsRequestOutbox),
+      ...commsRequests.map(({ request }) => createCommsRequestOutbox(request)),
     ],
     session,
   );
+
+  await insertNotifications(notifications, session);
 
   logger.info(`Finished: Updating stage outcome of case "${command.caseId}"`);
 };

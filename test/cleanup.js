@@ -18,6 +18,7 @@ beforeEach(async () => {
     db.collection("inbox").deleteMany({}),
     db.collection("outbox").deleteMany({}),
     db.collection("case_series").deleteMany({}),
+    db.collection("notifications").deleteMany({}),
   ]);
 
   await purgeQueues([

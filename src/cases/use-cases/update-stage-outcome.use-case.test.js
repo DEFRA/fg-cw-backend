@@ -8,6 +8,7 @@ import { Position } from "../models/position.js";
 import { WorkflowComms } from "../models/workflow-comms.js";
 import { Workflow } from "../models/workflow.js";
 import { findById, update } from "../repositories/case.repository.js";
+import { insertMany as insertNotifications } from "../repositories/notification.repository.js";
 import { insertMany } from "../repositories/outbox.repository.js";
 import { ensureCasePosition } from "./ensure-case-position.use-case.js";
 import { resolveWorkflowForCase } from "./resolve-current-workflow.use-case.js";
@@ -15,6 +16,7 @@ import { updateStageOutcomeUseCase } from "./update-stage-outcome.use-case.js";
 
 vi.mock("../repositories/case.repository.js");
 vi.mock("../repositories/outbox.repository.js");
+vi.mock("../repositories/notification.repository.js");
 vi.mock("../../common/with-transaction.js");
 vi.mock("./ensure-case-position.use-case.js");
 vi.mock("./resolve-current-workflow.use-case.js");
@@ -367,6 +369,47 @@ describe("updateStageOutcomeUseCase", () => {
       });
     });
 
+    it("records a pending notification and a timeline entry for each email", async () => {
+      const { session, kase } = setUp();
+
+      await run(kase);
+
+      const [[rows]] = caseInserts();
+      const { correlationId } = rows[1].event;
+      const [[notifications, usedSession]] = insertNotifications.mock.calls;
+
+      expect(usedSession).toBe(session);
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        _id: correlationId,
+        channel: "EMAIL",
+        provider: "GRANTS_COMMS",
+        status: "PENDING",
+        subject: {
+          type: "CASE",
+          caseRef: "ABC-123",
+          workflowCode: kase.workflowCode,
+        },
+        trigger: { type: "STAGE_OUTCOME", actionCode: "APPROVE" },
+        template: {
+          commsCode: "AGREEMENT_OFFERED",
+          name: "Agreement offer email",
+          templateId: "5f2b8c4e-9d1a-4c3b-8e7f-1a2b3c4d5e6f",
+        },
+        recipientRef: "both",
+      });
+      expect(JSON.stringify(notifications[0])).not.toMatch(
+        /1100000001|900000001/,
+      );
+
+      expect(update).toHaveBeenCalledWith(kase, session);
+      expect(kase.timeline[0]).toMatchObject({
+        eventType: "EMAIL_REQUESTED",
+        description: "Agreement offer email requested",
+        data: { commsCode: "AGREEMENT_OFFERED", notificationId: correlationId },
+      });
+    });
+
     it("sends no comms for a transition back to the same status", async () => {
       const { kase } = setUp({ targetPosition: null });
 
@@ -374,6 +417,10 @@ describe("updateStageOutcomeUseCase", () => {
 
       const [[rows]] = caseInserts();
       expect(rows.map((row) => row.eventType)).toEqual(["CaseStatusUpdated"]);
+      expect(insertNotifications.mock.calls[0][0]).toEqual([]);
+      expect(
+        kase.timeline.some((event) => event.eventType === "EMAIL_REQUESTED"),
+      ).toBe(false);
     });
 
     it("writes nothing when a comms request cannot be built", async () => {
@@ -387,6 +434,7 @@ describe("updateStageOutcomeUseCase", () => {
 
       expect(update).not.toHaveBeenCalled();
       expect(caseInserts()).toEqual([]);
+      expect(insertNotifications).not.toHaveBeenCalled();
     });
   });
 

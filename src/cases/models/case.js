@@ -151,6 +151,12 @@ export class Case {
     return timelineEvent.comment;
   }
 
+  addEmailRequestedTimelineEvent({ comms, notificationId, createdBy }) {
+    this.#addTimelineEvent(
+      TimelineEvent.createEmailRequested({ comms, notificationId, createdBy }),
+    );
+  }
+
   addExternalActionTimelineEvent({ actionName, createdBy }) {
     const timelineEvent = TimelineEvent.createExternalActionTriggered({
       actionName,

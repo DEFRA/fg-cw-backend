@@ -125,7 +125,7 @@ describe("TimelineEvent", () => {
             },
           }),
       ).toThrowError(
-        'Invalid TimelineEvent: "eventType" must be one of [CASE_CREATED, CASE_ASSIGNED, CASE_UNASSIGNED, TASK_COMPLETED, TASK_UPDATED, PHASE_COMPLETED, STAGE_COMPLETED, CASE_STATUS_CHANGED, NOTE_ADDED, EXTERNAL_ACTION_TRIGGERED]',
+        'Invalid TimelineEvent: "eventType" must be one of [CASE_CREATED, CASE_ASSIGNED, CASE_UNASSIGNED, TASK_COMPLETED, TASK_UPDATED, PHASE_COMPLETED, STAGE_COMPLETED, CASE_STATUS_CHANGED, NOTE_ADDED, EXTERNAL_ACTION_TRIGGERED, EMAIL_REQUESTED]',
       );
     });
   });
@@ -345,6 +345,37 @@ describe("TimelineEvent", () => {
         statusCode: "STATUS_1",
       });
       expect(timelineEvent.comment).toBeNull();
+    });
+  });
+
+  describe("createEmailRequested", () => {
+    it("names the email the caseworker's action requested", () => {
+      const timelineEvent = TimelineEvent.createEmailRequested({
+        comms: { code: "AGREEMENT_OFFERED", name: "Agreement offer email" },
+        notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        createdBy: "64c88faac1f56f71e1b89a33",
+      });
+
+      expect(timelineEvent.eventType).toBe(
+        EventEnums.eventTypes.EMAIL_REQUESTED,
+      );
+      expect(timelineEvent.createdBy).toBe("64c88faac1f56f71e1b89a33");
+      expect(timelineEvent.data).toEqual({
+        commsCode: "AGREEMENT_OFFERED",
+        notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      });
+      expect(timelineEvent.description).toBe("Agreement offer email requested");
+      expect(timelineEvent.comment).toBeNull();
+    });
+
+    it("uses the comms code when a stored workflow gives it no name", () => {
+      const timelineEvent = TimelineEvent.createEmailRequested({
+        comms: { code: "AGREEMENT_OFFERED" },
+        notificationId: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+        createdBy: "64c88faac1f56f71e1b89a33",
+      });
+
+      expect(timelineEvent.description).toBe("AGREEMENT_OFFERED requested");
     });
   });
 

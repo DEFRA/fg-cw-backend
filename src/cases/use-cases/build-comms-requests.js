@@ -8,7 +8,7 @@ import {
 
 const buildCommsRequest = async ({ comms, kase }) => {
   try {
-    return new CommsRequestEvent({
+    const request = new CommsRequestEvent({
       comms,
       caseRef: kase.caseRef,
       workflowCode: kase.workflowCode,
@@ -18,6 +18,8 @@ const buildCommsRequest = async ({ comms, kase }) => {
         ? await resolveJSONPath({ root: kase, path: comms.personalisation })
         : {},
     });
+
+    return { comms, request };
   } catch (error) {
     if (!(error instanceof InvalidCommsRequestError)) {
       throw error;
@@ -35,7 +37,8 @@ const buildCommsRequest = async ({ comms, kase }) => {
 };
 
 // One request to the grants comms orchestrator for each comms code a
-// transition sends. The CRN and SBI are read from the case.
+// transition sends, with the comms entry it was built from. The CRN and SBI are
+// read from the case.
 //
 // templateData holds every placeholder the Notify template uses, from the comms
 // personalisation: paths are read from the case, text is sent as it is, and an
