@@ -212,6 +212,55 @@ describe("viewDedupeGroupUseCase", () => {
     });
   });
 
+  describe("link to the Compare page", () => {
+    const compareLine = {
+      component: "container",
+      items: [
+        { component: "text", text: "View full application details:" },
+        { component: "url", text: "Online", href: "$.compareHref" },
+      ],
+    };
+
+    const workflowWith = (compare) => {
+      const workflow = createWorkflow({
+        header: [...group.header, compareLine],
+      });
+      workflow.pages["application-checks"].configuration.compare = compare;
+      return workflow;
+    };
+
+    it("gives the header the Compare page's href when the page has a compare block", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(
+        workflowWith({ content: [{ component: "heading", text: "Compare" }] }),
+      );
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      expect(data.header.at(-1)).toEqual({
+        component: "container",
+        items: [
+          { component: "text", text: "View full application details:" },
+          {
+            component: "url",
+            text: "Online",
+            href: "/case-types/example-grant/application-checks/groups/900000001/compare",
+          },
+        ],
+      });
+    });
+
+    it("leaves the link out of the header when the page has no compare block", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(workflowWith(undefined));
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      expect(data.header.map(({ component }) => component)).toEqual([
+        "back-link",
+        "heading",
+      ]);
+    });
+  });
+
   it("takes its headings and columns from the config", async () => {
     loadCaseTypeWorkflow.mockResolvedValue(
       createWorkflow({

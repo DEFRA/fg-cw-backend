@@ -1,8 +1,5 @@
-import Joi from "joi";
+import { dedupeGroupParamsSchema } from "../schemas/dedupe-group-params.schema.js";
 import { viewDedupeGroupUseCase } from "../use-cases/view-dedupe-group.use-case.js";
-
-// Room for a compound key whose values are each URI-encoded.
-const MAX_GROUP_KEY_LENGTH = 500;
 
 export const findDedupeGroupRoute = {
   method: "GET",
@@ -11,11 +8,7 @@ export const findDedupeGroupRoute = {
     description: "Find the cases in one group of a dedupe page of a case type",
     tags: ["api"],
     validate: {
-      params: Joi.object({
-        caseType: Joi.string().trim().max(100).required(),
-        pageId: Joi.string().trim().max(100).required(),
-        groupKey: Joi.string().max(MAX_GROUP_KEY_LENGTH).required(),
-      }),
+      params: dedupeGroupParamsSchema,
     },
   },
   async handler(request) {

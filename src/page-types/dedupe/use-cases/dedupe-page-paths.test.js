@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createDedupePagePath, createGroupHref } from "./dedupe-page-paths.js";
+import {
+  createCompareHref,
+  createDedupePagePath,
+  createGroupHref,
+} from "./dedupe-page-paths.js";
 
 describe("createDedupePagePath", () => {
   it("builds a list page path", () => {
@@ -34,5 +38,19 @@ describe("createGroupHref", () => {
         groupKey: "900000001_A%2F1",
       }),
     ).toBe("/case-types/water-management/checks/groups/900000001_A%252F1");
+  });
+});
+
+describe("createCompareHref", () => {
+  it("appends compare to the group href, encoding the group key the same way", () => {
+    expect(
+      createCompareHref({
+        caseType: "water-management",
+        pageId: "checks",
+        groupKey: "900000001_A%2F1",
+      }),
+    ).toBe(
+      "/case-types/water-management/checks/groups/900000001_A%252F1/compare",
+    );
   });
 });

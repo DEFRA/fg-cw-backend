@@ -439,6 +439,153 @@ describe("resolveJSONPath", () => {
     });
   });
 
+  describe("comparison table resolution", () => {
+    const root = {
+      group: { key: { sbi: "900000001" } },
+      cases: [
+        {
+          caseRef: "CASE-1",
+          payload: {
+            answers: {
+              easting: 100000,
+              grant: 68900,
+              sources: ["Rainwater", "Borehole"],
+              costs: [1000, 2500],
+            },
+          },
+        },
+        {
+          caseRef: "CASE-2",
+          payload: {
+            answers: { easting: 0, grant: "", sources: ["Rainwater"] },
+          },
+        },
+        { caseRef: "CASE-3", payload: { answers: { sources: [] } } },
+      ],
+    };
+
+    const table = (sections) => ({
+      component: "comparison-table",
+      caption: "Applications for SBI $.group.key.sbi",
+      columnsRef: "$.cases[*]",
+      columnHeading: "Case @.caseRef",
+      emptyValue: "Not asked",
+      sections,
+    });
+
+    const valuesOf = async (row) => {
+      const result = await resolveJSONPath({
+        root,
+        path: table([{ title: "Section", rows: [row] }]),
+      });
+      return result.sections[0].rows[0].values;
+    };
+
+    it("gives a column per item and each row's lines per item, in config order", async () => {
+      const result = await resolveJSONPath({
+        root,
+        path: table([
+          {
+            title: "Location for SBI $.group.key.sbi",
+            rows: [
+              { label: "Easting", text: "@.payload.answers.easting" },
+              { label: "Northing", text: "@.payload.answers.northing" },
+            ],
+          },
+          {
+            title: "Costs",
+            rows: [
+              {
+                label: "Grant",
+                text: "@.payload.answers.grant",
+                format: "money",
+              },
+            ],
+          },
+        ]),
+      });
+
+      expect(result).toEqual({
+        component: "comparison-table",
+        caption: "Applications for SBI 900000001",
+        emptyValue: "Not asked",
+        columns: [
+          { text: "Case CASE-1" },
+          { text: "Case CASE-2" },
+          { text: "Case CASE-3" },
+        ],
+        sections: [
+          {
+            title: "Location for SBI 900000001",
+            rows: [
+              { label: "Easting", values: [[100000], [0], []] },
+              { label: "Northing", values: [[], [], []] },
+            ],
+          },
+          {
+            title: "Costs",
+            rows: [{ label: "Grant", values: [["£68,900"], [], []] }],
+          },
+        ],
+      });
+    });
+
+    it("gives a list answer as one line per item, formatting each", async () => {
+      expect(
+        await valuesOf({ label: "Sources", text: "@.payload.answers.sources" }),
+      ).toEqual([["Rainwater", "Borehole"], ["Rainwater"], []]);
+      expect(
+        await valuesOf({
+          label: "Costs",
+          text: "@.payload.answers.costs",
+          format: "money",
+        }),
+      ).toEqual([["£1,000", "£2,500"], [], []]);
+    });
+
+    it("reads a row's jsonata text against each item", async () => {
+      expect(
+        await valuesOf({
+          label: "Sources",
+          text: "jsonata:$count(@.payload.answers.sources) & ' sources'",
+        }),
+      ).toEqual([["2 sources"], ["1 sources"], ["0 sources"]]);
+    });
+
+    it("gives no columns, and rows with no values, when there are no items", async () => {
+      const result = await resolveJSONPath({
+        root: { ...root, cases: [] },
+        path: table([
+          {
+            title: "Costs",
+            rows: [{ label: "Grant", text: "@.payload.answers.grant" }],
+          },
+        ]),
+      });
+
+      expect(result.columns).toEqual([]);
+      expect(result.sections[0].rows).toEqual([{ label: "Grant", values: [] }]);
+    });
+
+    it("gives empty column headings when it has no columnHeading", async () => {
+      const path = table([
+        {
+          title: "Costs",
+          rows: [{ label: "Grant", text: "@.payload.answers.grant" }],
+        },
+      ]);
+      delete path.columnHeading;
+
+      const result = await resolveJSONPath({ root, path });
+
+      expect(result.columns).toEqual([
+        { text: "" },
+        { text: "" },
+        { text: "" },
+      ]);
+    });
+  });
+
   describe("accordion section resolution", () => {
     const mockRootWithSections = {
       ...mockRoot,

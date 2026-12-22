@@ -48,6 +48,35 @@ const dedupePage = (configOverrides = {}) => ({
   },
 });
 
+const compare = () => ({
+  content: [
+    { component: "heading", level: 1, text: "Compare SBI $.group.key.sbi" },
+    {
+      component: "comparison-table",
+      caption: "Applications for SBI $.group.key.sbi",
+      columnsRef: "$.cases[*]",
+      columnHeading: "Case @.caseRef",
+      emptyValue: "Not asked",
+      sections: [
+        {
+          title: "Project location",
+          rows: [
+            {
+              label: "Easting",
+              text: "@.payload.answers.easting",
+            },
+            {
+              label: "Grant",
+              text: "@.payload.answers.grant",
+              format: "money",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
 const fromDefinition = (page) => () =>
   Workflow.fromDefinition(
     {
@@ -231,6 +260,81 @@ describe("dedupePageType", () => {
 
     expect(fromDefinition(page)).toThrow(
       'Invalid Workflow "example-grant": page "application-checks" group.header[0] back-link needs a text and an href',
+    );
+  });
+
+  it("accepts a page with a compare block", () => {
+    const [dedupe] = fromDefinition(
+      dedupePage({ compare: compare() }),
+    )().typedPages();
+
+    expect(dedupe.compare).toEqual(compare());
+  });
+
+  it("accepts a page with no compare block", () => {
+    const [dedupe] = fromDefinition(dedupePage())().typedPages();
+
+    expect(dedupe.compare).toBeUndefined();
+  });
+
+  const comparisonTable =
+    "pages.application-checks.configuration.compare.content[1]";
+
+  it.each([
+    [
+      "no columnsRef",
+      (table) => delete table.columnsRef,
+      `"${comparisonTable}.columnsRef" is required`,
+    ],
+    [
+      "no sections",
+      (table) => delete table.sections,
+      `"${comparisonTable}.sections" is required`,
+    ],
+    [
+      "an empty list of sections",
+      (table) => (table.sections = []),
+      `"${comparisonTable}.sections" must contain at least 1 items`,
+    ],
+    [
+      "a section with no title",
+      (table) => delete table.sections[0].title,
+      `"${comparisonTable}.sections[0].title" is required`,
+    ],
+    [
+      "a section with no rows",
+      (table) => delete table.sections[0].rows,
+      `"${comparisonTable}.sections[0].rows" is required`,
+    ],
+    [
+      "a section with an empty list of rows",
+      (table) => (table.sections[0].rows = []),
+      `"${comparisonTable}.sections[0].rows" must contain at least 1 items`,
+    ],
+    [
+      "a row with no label",
+      (table) => delete table.sections[0].rows[1].label,
+      `"${comparisonTable}.sections[0].rows[1].label" is required`,
+    ],
+    [
+      "a row with no text",
+      (table) => delete table.sections[0].rows[1].text,
+      `"${comparisonTable}.sections[0].rows[1].text" is required`,
+    ],
+  ])("rejects a comparison-table with %s", (_, change, reason) => {
+    const page = dedupePage({ compare: compare() });
+    change(page.configuration.compare.content[1]);
+
+    expect(fromDefinition(page)).toThrow(
+      `Invalid Workflow "example-grant": ${reason}`,
+    );
+  });
+
+  it("rejects a compare block with no content", () => {
+    const page = dedupePage({ compare: {} });
+
+    expect(fromDefinition(page)).toThrow(
+      '"pages.application-checks.configuration.compare.content" is required',
     );
   });
 

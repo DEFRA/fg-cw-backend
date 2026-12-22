@@ -6,20 +6,20 @@ import {
 } from "../../../common/audit-constants.js";
 import { buildSecurityContext } from "../../../common/audit-security-context.js";
 import { createPageResponse } from "../../../common/create-page-response.js";
-import { logger } from "../../../common/logger.js";
 import { resolveJSONPath } from "../../../common/resolve-json.js";
 import { withAudit } from "../../../common/with-audit.js";
-import { createDedupePagePath } from "./dedupe-page-paths.js";
+import {
+  createCompareHref,
+  createDedupePagePath,
+} from "./dedupe-page-paths.js";
+import { findDedupeGroup } from "./find-dedupe-group.js";
 import { loadDedupePageCases } from "./load-dedupe-page-cases.js";
 import {
   resolveTableRow,
   sortBy,
   toTableHead,
 } from "./resolve-dedupe-table.js";
-
-const HTTP_NOT_FOUND = 404;
-
-const createCaseHref = (kase) => `/cases/${encodeURIComponent(kase._id)}`;
+import { toCaseContext } from "./to-case-context.js";
 
 const assertGroupPage = (page, caseType, pageId) => {
   if (!page.group) {
@@ -29,45 +29,13 @@ const assertGroupPage = (page, caseType, pageId) => {
   }
 };
 
-const findGroup = ({ page, cases, groupKey }) => {
-  const group = page.findGroup(cases, groupKey);
-
-  if (!group) {
-    throw Boom.notFound(
-      `Group "${groupKey}" not found for page "${page.pageId}"`,
-    );
-  }
-
-  return group;
-};
-
-// A case whose status the workflow no longer has still gets a row.
-// Only a 404 (status removed from the workflow) is degraded; other errors
-// propagate so they are not hidden.
-const findStatus = (workflow, kase) => {
-  try {
-    return workflow.getStatus(kase.position);
-  } catch (error) {
-    if (!Boom.isBoom(error, HTTP_NOT_FOUND)) {
-      throw error;
-    }
-
-    logger.warn(
-      error,
-      `Failed to find the status of case ${kase.caseRef}, showing it as unknown`,
-    );
-    return { name: "Unknown", theme: null };
-  }
-};
-
-const toCaseContext = (workflow, kase) => {
-  const status = findStatus(workflow, kase);
+const createHeaderRoot = ({ caseType, page, group }) => {
+  const paths = { caseType, pageId: page.pageId, groupKey: group.groupKey };
 
   return {
-    ...kase,
-    caseHref: createCaseHref(kase),
-    statusName: status.name,
-    statusTheme: status.theme,
+    group: { key: group.key },
+    listHref: createDedupePagePath(paths),
+    ...(page.compare && { compareHref: createCompareHref(paths) }),
   };
 };
 
@@ -80,8 +48,8 @@ const viewDedupeGroup = async ({ user, caseType, pageId, groupKey }) => {
 
   assertGroupPage(page, caseType, pageId);
 
-  const group = findGroup({ page, cases, groupKey });
-  const { header, assignedToLabel, sort, data, headings, columns } = page.group;
+  const group = findDedupeGroup({ page, cases, groupKey });
+  const { assignedToLabel, sort, data, headings, columns } = page.group;
 
   const contexts = sortBy(
     group.cases.map((kase) => toCaseContext(workflow, kase)),
@@ -92,17 +60,15 @@ const viewDedupeGroup = async ({ user, caseType, pageId, groupKey }) => {
     contexts.map((context) => resolveTableRow({ data, columns, context })),
   );
 
-  const headerRoot = {
-    group: { key: group.key },
-    listHref: createDedupePagePath({ caseType, pageId: page.pageId }),
-  };
-
   return createPageResponse({
     user,
     data: {
       caseType,
       page: { id: page.pageId, title: page.title },
-      header: await resolveJSONPath({ root: headerRoot, path: header }),
+      header: await resolveJSONPath({
+        root: createHeaderRoot({ caseType, page, group }),
+        path: page.groupHeader,
+      }),
       assignedToLabel,
       table: {
         head: toTableHead(columns, headings),
