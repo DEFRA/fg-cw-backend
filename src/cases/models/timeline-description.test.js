@@ -139,6 +139,24 @@ describe("historical timeline descriptions", () => {
     );
   });
 
+  it("shows an email request by the email's name once stored", () => {
+    const event = TimelineEvent.createEmailRequested({
+      comms: { code: "AGREEMENT_OFFERED", name: "Agreement offer email" },
+      notificationId: "dc0d147b-c18e-4610-93e7-b4019a63ade8",
+      createdBy: "64c88faac1f56f71e1b89a33",
+    });
+    const document = JSON.parse(
+      JSON.stringify(new TimelineEventDocument(event)),
+    );
+
+    expect(
+      formatTimelineItemDescription(
+        toTimelineEvent(document, []),
+        Workflow.createMock(),
+      ),
+    ).toBe("Agreement offer email requested");
+  });
+
   it("uses stored wording when an event has context but no registered formatter", () => {
     const event = TimelineEvent.createMock({ description: "Stored wording" });
     vi.spyOn(event, "contextFor").mockReturnValue({
