@@ -265,6 +265,89 @@ describe("viewDedupeGroupUseCase", () => {
     });
   });
 
+  describe("csvHref on the group header", () => {
+    const compareBlock = {
+      content: [{ component: "heading", text: "Compare" }],
+    };
+    const csvBlock = {
+      filename: "compare-sbi-{groupKey}.csv",
+      caseColumnHeading: "Case {caseRef}",
+    };
+
+    const csvLinkItem = {
+      component: "conditional",
+      condition: "$.csvHref",
+      whenTrue: [
+        { component: "text", text: " or " },
+        { component: "url", text: "Download as a CSV", href: "$.csvHref" },
+      ],
+    };
+
+    const workflowWithCsv = (compare, csv) => {
+      const workflow = createWorkflow({
+        header: [...group.header, csvLinkItem],
+      });
+      workflow.pages["application-checks"].configuration.compare = compare;
+      workflow.pages["application-checks"].configuration.csv = csv;
+      return workflow;
+    };
+
+    it("resolves the CSV link when both csv and compare are configured", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(
+        workflowWithCsv(compareBlock, csvBlock),
+      );
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      const csvUrl = data.header.find(
+        (item) => item.component === "url" && item.text === "Download as a CSV",
+      );
+      expect(csvUrl).toBeDefined();
+      expect(csvUrl.href).toBe(
+        "/case-types/example-grant/application-checks/groups/900000001/compare.csv",
+      );
+    });
+
+    it("drops the CSV link when csv is configured but compare is not", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(
+        workflowWithCsv(undefined, csvBlock),
+      );
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      const csvUrl = data.header.find(
+        (item) => item.component === "url" && item.text === "Download as a CSV",
+      );
+      expect(csvUrl).toBeUndefined();
+    });
+
+    it("drops the CSV link when compare is configured but csv is not", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(
+        workflowWithCsv(compareBlock, undefined),
+      );
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      const csvUrl = data.header.find(
+        (item) => item.component === "url" && item.text === "Download as a CSV",
+      );
+      expect(csvUrl).toBeUndefined();
+    });
+
+    it("drops the CSV link when neither csv nor compare is configured", async () => {
+      loadCaseTypeWorkflow.mockResolvedValue(
+        workflowWithCsv(undefined, undefined),
+      );
+
+      const { data } = await viewDedupeGroupUseCase(command);
+
+      const csvUrl = data.header.find(
+        (item) => item.component === "url" && item.text === "Download as a CSV",
+      );
+      expect(csvUrl).toBeUndefined();
+    });
+  });
+
   it("takes its headings and columns from the config", async () => {
     loadCaseTypeWorkflow.mockResolvedValue(
       createWorkflow({

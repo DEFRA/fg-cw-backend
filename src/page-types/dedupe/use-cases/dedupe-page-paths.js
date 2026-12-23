@@ -7,3 +7,6 @@ export const createGroupHref = ({ caseType, pageId, groupKey }) =>
 
 export const createCompareHref = ({ caseType, pageId, groupKey }) =>
   `${createGroupHref({ caseType, pageId, groupKey })}/compare`;
+
+export const createCompareCsvHref = ({ caseType, pageId, groupKey }) =>
+  `${createGroupHref({ caseType, pageId, groupKey })}/compare.csv`;

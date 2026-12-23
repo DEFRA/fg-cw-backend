@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createCompareCsvHref,
   createCompareHref,
   createDedupePagePath,
   createGroupHref,
@@ -51,6 +52,20 @@ describe("createCompareHref", () => {
       }),
     ).toBe(
       "/case-types/water-management/checks/groups/900000001_A%252F1/compare",
+    );
+  });
+});
+
+describe("createCompareCsvHref", () => {
+  it("appends compare.csv to the group href, encoding the group key the same way", () => {
+    expect(
+      createCompareCsvHref({
+        caseType: "water-management",
+        pageId: "checks",
+        groupKey: "900000001_A%2F1",
+      }),
+    ).toBe(
+      "/case-types/water-management/checks/groups/900000001_A%252F1/compare.csv",
     );
   });
 });

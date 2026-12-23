@@ -186,6 +186,10 @@ describe("cases", () => {
       },
       {
         method: "get",
+        path: "/case-types/{caseType}/pages/{pageId}/groups/{groupKey}/compare.csv",
+      },
+      {
+        method: "get",
         path: "/case-types/{caseType}/pages/{pageId}/groups/{groupKey}/compare",
       },
       { method: "patch", path: "/cases/{caseId}/assigned-user" },
