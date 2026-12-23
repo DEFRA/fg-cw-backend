@@ -75,6 +75,10 @@ const applicationChecks = {
         },
       ],
     },
+    csv: {
+      filename: "compare-sbi-{groupKey}.csv",
+      caseColumnHeading: "Case {caseRef}",
+    },
   },
 };
 
@@ -263,6 +267,57 @@ describe("dedupe page", () => {
 
       await expect(
         wreck.get(`${PAGE_PATH}/groups/900000001/compare`),
+      ).rejects.toMatchObject({ output: { statusCode: 403 } });
+    });
+  });
+
+  describe("GET /case-types/{caseType}/pages/{pageId}/groups/{groupKey}/compare.csv", () => {
+    it("downloads a CSV with the same rows as the Compare page", async () => {
+      const { res, payload } = await wreck.get(
+        `${PAGE_PATH}/groups/900000001/compare.csv`,
+        { json: false },
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toContain("text/csv");
+      expect(res.headers["content-disposition"]).toBe(
+        'attachment; filename="compare-sbi-900000001.csv"',
+      );
+
+      const comparePage = await wreck.get(
+        `${PAGE_PATH}/groups/900000001/compare`,
+      );
+      const [table] = comparePage.payload.data.content;
+      const expectedRows = [
+        ["Section", "Question", ...table.columns.map(({ text }) => text)],
+        ...table.sections.flatMap(({ title, rows }) =>
+          rows.map(({ label, values }) => [
+            title,
+            label,
+            ...values.map((lines) => lines.join("\n") || table.emptyValue),
+          ]),
+        ),
+      ];
+
+      expect(expectedRows).toHaveLength(3);
+      expect(payload.toString("utf-8")).toBe(
+        `\uFEFF${expectedRows
+          .map((row) => row.map((cell) => `"${cell}"`).join(","))
+          .join("\r\n")}\r\n`,
+      );
+    });
+
+    it("is not found for a key held by only one counting case", async () => {
+      await expect(
+        wreck.get(`${PAGE_PATH}/groups/900000002/compare.csv`, { json: false }),
+      ).rejects.toMatchObject({ output: { statusCode: 404 } });
+    });
+
+    it("is forbidden without the roles for the page's scope stage", async () => {
+      await changeUserAppRoles(admin, {});
+
+      await expect(
+        wreck.get(`${PAGE_PATH}/groups/900000001/compare.csv`, { json: false }),
       ).rejects.toMatchObject({ output: { statusCode: 403 } });
     });
   });

@@ -56,6 +56,17 @@ const compareSchema = Joi.object({
   content: Joi.array().items(compareContentItemSchema).min(1).required(),
 });
 
+// The filename goes into a quoted content-disposition header, so it is kept to
+// characters that need no escaping there and cannot name a folder.
+const csvSchema = Joi.object({
+  filename: Joi.string()
+    .pattern(/^[\w{}.-]+\.csv$/)
+    .required(),
+  caseColumnHeading: Joi.string().required(),
+  fixedColumns: Joi.array().items(Joi.string()).length(2),
+  emptyValue: Joi.string(),
+});
+
 const dedupeConfigurationSchema = Joi.object({
   content: Joi.object({
     description: Joi.string().required(),
@@ -87,6 +98,7 @@ const dedupeConfigurationSchema = Joi.object({
   columns: columnsSchema,
   group: groupSchema.required(),
   compare: compareSchema,
+  csv: csvSchema,
 });
 
 export const dedupePageSchema = Joi.object({

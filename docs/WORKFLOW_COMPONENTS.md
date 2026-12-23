@@ -261,6 +261,21 @@ A dedupe page's group page gets `$.compareHref`, the address of the group's Comp
 }
 ```
 
+### CSV download
+
+A dedupe page with a `csv` block alongside `compare` lets users download the comparison as a CSV file. The group page gets `$.csvHref` only when both `csv` and `compare` are configured; use a `conditional` on `$.csvHref` in the `group.header` to show or hide the download link.
+
+The `csv` block has:
+
+- `filename` (required): the file's name, such as `"compare-sbi-{groupKey}.csv"`, with `{groupKey}` filled in: each `groupBy` value URI-encoded, and several values joined with `_`, such as `900000001_A%2F1`. The pattern must end in `.csv` and use only letters, numbers, `_`, `-`, `.`, `{` and `}`
+- `caseColumnHeading` (required): each case column's heading, such as `"Case {caseRef}"`, with `{caseRef}` filled in
+- `fixedColumns` (optional): the headings of the first two columns, default `["Section", "Question"]`
+- `emptyValue` (optional): what a cell with no answer shows, default `"Not asked"`
+
+The file has the same columns and rows as the Compare page's `comparison-table`, as plain text: money is formatted, HTML tags are removed, and the items of a list are on separate lines in one cell. Other text in angle brackets, such as an email address, is kept. HTML entities, such as `&amp;`, are left as they are. It starts with a UTF-8 BOM so that Excel shows `£` correctly. A cell starting with `=`, `+`, `-` or `@` is given a leading `'`, so that a spreadsheet doesn't run it as a formula. That includes `emptyValue`, so `"-"` is written as `'-`.
+
+A `csv` block without a `compare` block, or whose `compare` doesn't have exactly one `comparison-table`, is rejected when the workflow is built.
+
 ## Formats
 
 A component with `text` can set `format` to show its value formatted. An unknown format, or a value the format cannot handle, logs a warning and shows the value as it is.

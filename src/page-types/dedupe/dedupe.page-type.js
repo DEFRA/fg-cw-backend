@@ -1,4 +1,4 @@
-import { DedupePage } from "./models/dedupe-page.js";
+import { COMPARISON_TABLE, DedupePage } from "./models/dedupe-page.js";
 import { dedupePageSchema } from "./schemas/dedupe-page.schema.js";
 
 const findStage = (workflow, { phase, stage }) =>
@@ -53,6 +53,25 @@ const checkGroupKeysUnique = ({ pageId, groupKeyNames: names }) => {
     : undefined;
 };
 
+const checkCsv = ({ pageId, csv, compare }) => {
+  if (!csv) {
+    return undefined;
+  }
+
+  if (!compare) {
+    return `page "${pageId}" csv requires a compare block`;
+  }
+
+  const tables = compare.content.filter(
+    ({ component }) => component === COMPARISON_TABLE,
+  );
+
+  // The file holds one table, so a second would be left out of it unnoticed.
+  return tables.length === 1
+    ? undefined
+    : `page "${pageId}" csv requires exactly one comparison-table in compare.content`;
+};
+
 // The workflow is passed in rather than imported, as the workflow imports the
 // page types. Returns the first problem found, for the workflow to report.
 const crossCheck = (workflow, pageId, page) => {
@@ -63,7 +82,8 @@ const crossCheck = (workflow, pageId, page) => {
     checkColumnsHaveData(pageId, dedupePage.configuration) ??
     checkColumnsHaveData(pageId, dedupePage.group, "group.") ??
     checkBackLinksComplete(dedupePage) ??
-    checkGroupKeysUnique(dedupePage)
+    checkGroupKeysUnique(dedupePage) ??
+    checkCsv(dedupePage)
   );
 };
 

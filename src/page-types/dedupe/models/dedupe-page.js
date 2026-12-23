@@ -6,6 +6,9 @@ export const COMPARISON_TABLE = "comparison-table";
 
 const MIN_GROUP_SIZE = 2;
 
+const CSV_FIXED_COLUMNS_DEFAULT = ["Section", "Question"];
+const CSV_EMPTY_VALUE_DEFAULT = "Not asked";
+
 const isBlank = (value) =>
   value === undefined || value === null || String(value).trim() === "";
 
@@ -31,7 +34,7 @@ export class DedupePage {
   // The workflow keeps its definition as written, so optional settings left
   // out of it are defaulted here rather than by the schema.
   static from(pageId, page) {
-    const { scope, sort = [], group } = page.configuration;
+    const { scope, sort = [], group, csv } = page.configuration;
     const { excludeStatuses = [] } = scope;
 
     return new DedupePage({
@@ -42,6 +45,13 @@ export class DedupePage {
         scope: { ...scope, excludeStatuses },
         sort,
         ...(group && { group: withGroupDefaults(group) }),
+        ...(csv && {
+          csv: {
+            fixedColumns: CSV_FIXED_COLUMNS_DEFAULT,
+            emptyValue: CSV_EMPTY_VALUE_DEFAULT,
+            ...csv,
+          },
+        }),
       },
     });
   }
@@ -62,6 +72,10 @@ export class DedupePage {
 
   get compare() {
     return this.configuration.compare;
+  }
+
+  get csv() {
+    return this.configuration.csv;
   }
 
   get groupKeyNames() {

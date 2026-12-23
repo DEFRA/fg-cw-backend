@@ -25,6 +25,7 @@ export const auditActions = {
   VIEW_DEDUPE_LIST: "VIEW_DEDUPE_LIST",
   VIEW_DEDUPE_GROUP: "VIEW_DEDUPE_GROUP",
   VIEW_DEDUPE_COMPARE: "VIEW_DEDUPE_COMPARE",
+  DOWNLOAD_DEDUPE_COMPARE: "DOWNLOAD_DEDUPE_COMPARE",
   VIEW_CASE: "VIEW_CASE",
   VIEW_CASE_TAB: "VIEW_CASE_TAB",
   VIEW_LANDING_PAGE: "VIEW_LANDING_PAGE",
@@ -104,6 +105,7 @@ const pmcCodesByAction = {
   [auditActions.VIEW_DEDUPE_LIST]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_DEDUPE_GROUP]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_DEDUPE_COMPARE]: "0706", // any action an internal/external user or service can execute
+  [auditActions.DOWNLOAD_DEDUPE_COMPARE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_CASE_TAB]: "0706", // any action an internal/external user or service can execute
   [auditActions.VIEW_LANDING_PAGE]: "0706", // any action an internal/external user or service can execute

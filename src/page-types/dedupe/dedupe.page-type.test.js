@@ -362,11 +362,163 @@ describe("dedupePageType", () => {
     );
   });
 
+  it("accepts a page with a csv block alongside compare", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: {
+        filename: "compare-sbi-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+
+    expect(fromDefinition(page)).not.toThrow();
+  });
+
+  it("defaults csv fixedColumns and emptyValue", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: {
+        filename: "compare-sbi-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+
+    const [dedupe] = fromDefinition(page)().typedPages();
+
+    expect(dedupe.csv).toEqual({
+      filename: "compare-sbi-{groupKey}.csv",
+      caseColumnHeading: "Case {caseRef}",
+      fixedColumns: ["Section", "Question"],
+      emptyValue: "Not asked",
+    });
+  });
+
+  it("keeps explicit csv fixedColumns and emptyValue", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: {
+        filename: "compare-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+        fixedColumns: ["Area", "Field"],
+        emptyValue: "N/A",
+      },
+    });
+
+    const [dedupe] = fromDefinition(page)().typedPages();
+
+    expect(dedupe.csv.fixedColumns).toEqual(["Area", "Field"]);
+    expect(dedupe.csv.emptyValue).toBe("N/A");
+  });
+
+  it("rejects csv without compare", () => {
+    const page = dedupePage({
+      csv: {
+        filename: "compare-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": page "application-checks" csv requires a compare block',
+    );
+  });
+
+  it("rejects csv when compare has no comparison-table", () => {
+    const page = dedupePage({
+      compare: {
+        content: [{ component: "heading", level: 1, text: "No table" }],
+      },
+      csv: {
+        filename: "compare-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": page "application-checks" csv requires exactly one comparison-table in compare.content',
+    );
+  });
+
+  it("rejects csv when compare has more than one comparison-table", () => {
+    const { content } = compare();
+    const page = dedupePage({
+      compare: { content: [...content, ...content] },
+      csv: {
+        filename: "compare-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": page "application-checks" csv requires exactly one comparison-table in compare.content',
+    );
+  });
+
+  it.each([
+    "../compare.csv",
+    "reports/compare.csv",
+    'compare".csv',
+    "compare {groupKey}.csv",
+    "compare-{groupKey}.txt",
+  ])("rejects a csv filename of %s", (filename) => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: { filename, caseColumnHeading: "Case {caseRef}" },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      /^Invalid Workflow "example-grant": "pages\.application-checks\.configuration\.csv\.filename" with value .* fails to match the required pattern/,
+    );
+  });
+
+  it("rejects csv with no filename", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: { caseColumnHeading: "Case {caseRef}" },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": "pages.application-checks.configuration.csv.filename" is required',
+    );
+  });
+
+  it("rejects csv with no caseColumnHeading", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: { filename: "compare-{groupKey}.csv" },
+    });
+
+    expect(fromDefinition(page)).toThrow(
+      'Invalid Workflow "example-grant": "pages.application-checks.configuration.csv.caseColumnHeading" is required',
+    );
+  });
+
+  it("gives no csv when the page has no csv block", () => {
+    const [dedupe] = fromDefinition(dedupePage())().typedPages();
+
+    expect(dedupe.csv).toBeUndefined();
+  });
+
   it("finds no problem with a valid page", () => {
     const workflow = fromDefinition(dedupePage())();
 
     expect(
       dedupePageType.crossCheck(workflow, "application-checks", dedupePage()),
+    ).toBeUndefined();
+  });
+
+  it("finds no problem with a valid page with csv", () => {
+    const page = dedupePage({
+      compare: compare(),
+      csv: {
+        filename: "compare-sbi-{groupKey}.csv",
+        caseColumnHeading: "Case {caseRef}",
+      },
+    });
+    const workflow = fromDefinition(page)();
+
+    expect(
+      dedupePageType.crossCheck(workflow, "application-checks", page),
     ).toBeUndefined();
   });
 });

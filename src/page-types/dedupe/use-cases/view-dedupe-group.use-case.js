@@ -9,6 +9,7 @@ import { createPageResponse } from "../../../common/create-page-response.js";
 import { resolveJSONPath } from "../../../common/resolve-json.js";
 import { withAudit } from "../../../common/with-audit.js";
 import {
+  createCompareCsvHref,
   createCompareHref,
   createDedupePagePath,
 } from "./dedupe-page-paths.js";
@@ -36,6 +37,7 @@ const createHeaderRoot = ({ caseType, page, group }) => {
     group: { key: group.key },
     listHref: createDedupePagePath(paths),
     ...(page.compare && { compareHref: createCompareHref(paths) }),
+    ...(page.csv && page.compare && { csvHref: createCompareCsvHref(paths) }),
   };
 };
 
